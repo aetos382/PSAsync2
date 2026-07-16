@@ -254,14 +254,6 @@
           "System.ValueTuple": "4.6.2"
         }
       },
-      "System.Threading.Tasks.Extensions": {
-        "type": "Transitive",
-        "resolved": "4.6.3",
-        "contentHash": "7sCiwilJLYbTZELaKnc7RecBBXWXA+xMLQWZKWawBxYjp6DBlSE3v9/UcvKBvr1vv2tTOhipiogM8rRmxlhrVA==",
-        "dependencies": {
-          "System.Runtime.CompilerServices.Unsafe": "6.1.2"
-        }
-      },
       "System.ValueTuple": {
         "type": "Transitive",
         "resolved": "4.6.2",
@@ -270,7 +262,8 @@
       "psasync2": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.PowerShell.5.1.ReferenceAssemblies": "[1.0.0, )"
+          "Microsoft.PowerShell.5.1.ReferenceAssemblies": "[1.0.0, )",
+          "System.Threading.Tasks.Extensions": "[4.6.3, )"
         }
       },
       "Microsoft.PowerShell.5.1.ReferenceAssemblies": {
@@ -278,6 +271,15 @@
         "requested": "[1.0.0, )",
         "resolved": "1.0.0",
         "contentHash": "ty38eq/iyDtNIBaoe1o5MGepGR9Al3uDUwchVikbrJwH277JC8br3DVlaIgc996UyCe+J07Fubq9OByCc8CWEw=="
+      },
+      "System.Threading.Tasks.Extensions": {
+        "type": "CentralTransitive",
+        "requested": "[4.6.3, )",
+        "resolved": "4.6.3",
+        "contentHash": "7sCiwilJLYbTZELaKnc7RecBBXWXA+xMLQWZKWawBxYjp6DBlSE3v9/UcvKBvr1vv2tTOhipiogM8rRmxlhrVA==",
+        "dependencies": {
+          "System.Runtime.CompilerServices.Unsafe": "6.1.2"
+        }
       }
     },
     ".NETFramework,Version=v4.8.1/win-x86": {
