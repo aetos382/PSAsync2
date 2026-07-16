@@ -14,4 +14,9 @@
     <ProjectReference Include="..\..\Sources\PSAsync2\PSAsync2.csproj" />
   </ItemGroup>
 
+  <!-- E2E テストで PowerShell.Create() を使うためランタイム込みで参照する (net10.0 のみ) -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <PackageReference Include="System.Management.Automation" />
+  </ItemGroup>
+
 </Project>

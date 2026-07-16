@@ -1,3 +1,4 @@
+using System;
 using System.Runtime.CompilerServices;
 
 namespace PSAsync2;
@@ -5,12 +6,29 @@ namespace PSAsync2;
 [AsyncMethodBuilder(typeof(AsyncPSTaskMethodBuilder))]
 public readonly struct PSTask
 {
-    public PSTaskAwaiter GetAwaiter()
+    private readonly PSTaskState _state;
+
+    internal PSTask(PSTaskState state)
     {
-        return new();
+        this._state = state;
     }
 
-    public void Wait()
+    internal PSTaskState State => this._state;
+
+    public bool IsCompleted => this._state?.IsCompleted ?? true;
+
+    public PSTaskAwaiter GetAwaiter()
     {
+        return new(this._state);
+    }
+
+    internal void SetCompleted()
+    {
+        this._state?.SetCompleted();
+    }
+
+    internal void SetException(Exception exception)
+    {
+        this._state?.SetException(exception);
     }
 }

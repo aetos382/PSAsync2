@@ -6,6 +6,10 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="PSAsync2.Tests" />
+  </ItemGroup>
+
   <PropertyGroup Condition="'$(TargetFramework)' == 'net481' OR '$(TargetFramework)' == 'netstandard2.0'">
     <UsePolyfills>true</UsePolyfills>
   </PropertyGroup>

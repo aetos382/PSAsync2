@@ -5,52 +5,56 @@ namespace PSAsync2;
 
 public struct AsyncPSTaskMethodBuilder<T>
 {
+    private PSTask<T> _task;
+
     public static AsyncPSTaskMethodBuilder<T> Create()
     {
-        return new();
+        return new()
+        {
+            _task = new PSTask<T>(new PSTaskState<T>()),
+        };
     }
 
     public void Start<TStateMachine>(ref TStateMachine stateMachine)
         where TStateMachine : IAsyncStateMachine
     {
-        ArgumentNullException.ThrowIfNull(stateMachine);
-
         stateMachine.MoveNext();
     }
 
-    public void SetStateMachine(IAsyncStateMachine stateMachine)
+    public readonly void SetStateMachine(IAsyncStateMachine stateMachine)
     {
         ArgumentNullException.ThrowIfNull(stateMachine);
     }
 
-    public PSTask<T> Task
-    {
-        get
-        {
-            return new();
-        }
-    }
+    public PSTask<T> Task => this._task;
 
     public void SetResult(T result)
     {
+        this._task.SetResult(result);
     }
 
     public void SetException(Exception ex)
     {
         ArgumentNullException.ThrowIfNull(ex);
+
+        this._task.SetException(ex);
     }
 
-    public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
+    public readonly void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
         where TAwaiter : INotifyCompletion
         where TStateMachine : IAsyncStateMachine
     {
-        awaiter.OnCompleted(stateMachine.MoveNext);
+        var pump = PSTaskPump.Current;
+        Action moveNext = stateMachine.MoveNext;
+        awaiter.OnCompleted(PSTaskContinuation.Wrap(pump, moveNext));
     }
 
-    public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
+    public readonly void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
         where TAwaiter : ICriticalNotifyCompletion
         where TStateMachine : IAsyncStateMachine
     {
-        awaiter.UnsafeOnCompleted(stateMachine.MoveNext);
+        var pump = PSTaskPump.Current;
+        Action moveNext = stateMachine.MoveNext;
+        awaiter.UnsafeOnCompleted(PSTaskContinuation.Wrap(pump, moveNext));
     }
 }
