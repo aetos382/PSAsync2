@@ -13,10 +13,14 @@ public struct AsyncPSTaskMethodBuilder<T>
     public void Start<TStateMachine>(ref TStateMachine stateMachine)
         where TStateMachine : IAsyncStateMachine
     {
+        ArgumentNullException.ThrowIfNull(stateMachine);
+
+        stateMachine.MoveNext();
     }
 
     public void SetStateMachine(IAsyncStateMachine stateMachine)
     {
+        ArgumentNullException.ThrowIfNull(stateMachine);
     }
 
     public PSTask<T> Task
@@ -33,6 +37,7 @@ public struct AsyncPSTaskMethodBuilder<T>
 
     public void SetException(Exception ex)
     {
+        ArgumentNullException.ThrowIfNull(ex);
     }
 
     public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
