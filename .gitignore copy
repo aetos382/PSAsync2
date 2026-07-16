@@ -1,0 +1,16 @@
+/artifacts/
+bin/
+obj/
+TestResults/
+node_modules/
+
+launchSettings.json
+
+*.user
+*.local.*
+*.log
+*.binlog
+
+.vs/
+
+[Tt]emp/
