@@ -1,5 +1,49 @@
+using System;
+using System.Runtime.CompilerServices;
+
 namespace PSAsync2;
 
 public struct AsyncPSTaskMethodBuilder
 {
+    public static AsyncPSTaskMethodBuilder Create()
+    {
+        return new();
+    }
+
+    public void Start<TStateMachine>(ref TStateMachine stateMachine)
+        where TStateMachine : IAsyncStateMachine
+    {
+    }
+
+    public void SetStateMachine(IAsyncStateMachine stateMachine)
+    {
+    }
+
+    public PSTask Task
+    {
+        get
+        {
+            return new();
+        }
+    }
+
+    public void SetResult()
+    {
+    }
+
+    public void SetException(Exception ex)
+    {
+    }
+
+    public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
+        where TAwaiter : INotifyCompletion
+        where TStateMachine : IAsyncStateMachine
+    {
+    }
+
+    public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
+        where TAwaiter : ICriticalNotifyCompletion
+        where TStateMachine : IAsyncStateMachine
+    {
+    }
 }
