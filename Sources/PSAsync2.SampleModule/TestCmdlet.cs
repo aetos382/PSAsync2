@@ -11,7 +11,7 @@ public sealed class TestCmdlet : Cmdlet
     /// <inheritdoc />
     protected override void ProcessRecord()
     {
-        ProcessRecordAsync(default).Wait();
+        AsyncMethodRunner.RunAsyncMethod(this.ProcessRecordAsync);
     }
 
     private async PSTask ProcessRecordAsync(CancellationToken cancellationToken)
