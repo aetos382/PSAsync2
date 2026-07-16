@@ -11,13 +11,19 @@ public sealed class TestCmdlet : Cmdlet
     /// <inheritdoc />
     protected override void ProcessRecord()
     {
-        Task.Run(async () => await ProcessRecordAsync(default)).Wait();
+        ProcessRecordAsync(default).Wait();
     }
 
     private async PSTask ProcessRecordAsync(CancellationToken cancellationToken)
     {
         await Task.Delay(TimeSpan.Zero);
+
+        await this.TestAsync();
+
         await Task.Delay(TimeSpan.Zero);
-        await Task.Delay(TimeSpan.Zero);
+    }
+
+    private async PSTask TestAsync()
+    {
     }
 }

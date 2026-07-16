@@ -44,11 +44,13 @@ public struct AsyncPSTaskMethodBuilder<T>
         where TAwaiter : INotifyCompletion
         where TStateMachine : IAsyncStateMachine
     {
+        awaiter.OnCompleted(stateMachine.MoveNext);
     }
 
     public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
         where TAwaiter : ICriticalNotifyCompletion
         where TStateMachine : IAsyncStateMachine
     {
+        awaiter.UnsafeOnCompleted(stateMachine.MoveNext);
     }
 }
