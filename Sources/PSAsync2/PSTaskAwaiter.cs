@@ -11,11 +11,13 @@ public readonly struct PSTaskAwaiter :
     /// <inheritdoc />
     void INotifyCompletion.OnCompleted(Action continuation)
     {
+        ArgumentNullException.ThrowIfNull(continuation);
     }
 
     /// <inheritdoc />
     void ICriticalNotifyCompletion.UnsafeOnCompleted(Action continuation)
     {
+        ArgumentNullException.ThrowIfNull(continuation);
     }
 
     public void GetResult()
