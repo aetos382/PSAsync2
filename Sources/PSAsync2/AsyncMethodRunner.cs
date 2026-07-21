@@ -28,15 +28,13 @@ public static class AsyncMethodRunner
         var task = method(cancellationToken);
         var state = task.State;
 
-        if (state.IsCompleted)
+        if (!state.IsCompleted)
         {
-            // 一度も await せずに完了した (同期的に終わった) 場合。
-            return;
+            // 未完了の await が一度でもあれば、完了するまでポンプを回す。
+            pump.Run(() => state.IsCompleted, cancellationToken);
         }
 
-        pump.Run(() => state.IsCompleted, cancellationToken);
-
-        // 例外があればここで呼び出し元スレッドに再送出する。
+        // 同期完了・非同期完了のいずれでも、例外があればここで呼び出し元スレッドへ再送出する。
         task.GetAwaiter().GetResult();
     }
 }
