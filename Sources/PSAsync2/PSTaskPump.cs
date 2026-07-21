@@ -12,10 +12,7 @@ namespace PSAsync2;
 internal sealed class PSTaskPump :
     IDisposable
 {
-    [ThreadStatic]
-    private static PSTaskPump? _current;
-
-    private readonly BlockingCollection<Action> _queue = new();
+    private readonly BlockingCollection<Action> _queue = [];
 
     private readonly Thread _pumpThread;
 
@@ -27,28 +24,30 @@ internal sealed class PSTaskPump :
     /// <summary>
     /// 現在のスレッドで実行中のポンプ。await の継続はここへ積まれる。
     /// </summary>
-    public static PSTaskPump? Current => _current;
+    [field: ThreadStatic]
+    public static PSTaskPump? Current { get; private set; }
 
     /// <summary>
     /// 新しいポンプを生成し、現在のスレッドを「メインスレッド」として登録する。
     /// </summary>
     public static PSTaskPump Install()
     {
-        if (_current is not null)
+        if (Current is not null)
         {
             throw new InvalidOperationException(
                 "別の PSTaskPump が既にこのスレッドで実行中です。ネストした RunAsyncMethod はサポートされません。");
         }
 
         var pump = new PSTaskPump();
-        _current = pump;
+        Current = pump;
         return pump;
     }
 
     /// <summary>
     /// 継続をポンプのキューに積む。任意のスレッドから安全に呼び出せる。
     /// </summary>
-    public void Post(Action continuation)
+    public void Post(
+        Action continuation)
     {
         ArgumentNullException.ThrowIfNull(continuation);
 
@@ -69,7 +68,9 @@ internal sealed class PSTaskPump :
     /// <see cref="OperationCanceledException"/> が送出される。ただしキャンセル後も、既にキューに
     /// 積まれている継続 (協調的キャンセルで完了へ向かう MoveNext など) は完了まで実行される。
     /// </summary>
-    public void Run(Func<bool> isCompleted, CancellationToken cancellationToken)
+    internal void Run(
+        Func<bool> isCompleted,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(isCompleted);
 
@@ -110,9 +111,9 @@ internal sealed class PSTaskPump :
     /// <inheritdoc />
     public void Dispose()
     {
-        if (_current == this)
+        if (Current == this)
         {
-            _current = null;
+            Current = null;
         }
 
         this._queue.Dispose();

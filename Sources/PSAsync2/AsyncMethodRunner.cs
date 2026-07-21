@@ -28,7 +28,7 @@ public static class AsyncMethodRunner
         var task = method(cancellationToken);
         var state = task.State;
 
-        if (state is null)
+        if (state.IsCompleted)
         {
             // 一度も await せずに完了した (同期的に終わった) 場合。
             return;

@@ -3,15 +3,16 @@ using System.Runtime.CompilerServices;
 
 namespace PSAsync2;
 
-public struct AsyncPSTaskMethodBuilder
-{
-    private PSTask _task;
+#pragma warning disable CA1815, CA1822
 
+// ReSharper disable UnusedMember.Global
+public readonly struct AsyncPSTaskMethodBuilder
+{
     public static AsyncPSTaskMethodBuilder Create()
     {
         return new()
         {
-            _task = new PSTask(new PSTaskState()),
+            Task = new PSTask(new PSTaskState<VoidResult>())
         };
     }
 
@@ -23,26 +24,26 @@ public struct AsyncPSTaskMethodBuilder
         stateMachine.MoveNext();
     }
 
-    public readonly void SetStateMachine(IAsyncStateMachine stateMachine)
+    public void SetStateMachine(IAsyncStateMachine stateMachine)
     {
         ArgumentNullException.ThrowIfNull(stateMachine);
     }
 
-    public PSTask Task => this._task;
+    public PSTask Task { get; private init; }
 
     public void SetResult()
     {
-        this._task.SetCompleted();
+        this.Task.SetCompleted();
     }
 
     public void SetException(Exception ex)
     {
         ArgumentNullException.ThrowIfNull(ex);
 
-        this._task.SetException(ex);
+        this.Task.SetException(ex);
     }
 
-    public readonly void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
+    public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
         where TAwaiter : INotifyCompletion
         where TStateMachine : IAsyncStateMachine
     {
@@ -51,7 +52,7 @@ public struct AsyncPSTaskMethodBuilder
         awaiter.OnCompleted(PSTaskContinuation.Wrap(pump, moveNext));
     }
 
-    public readonly void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
+    public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
         where TAwaiter : ICriticalNotifyCompletion
         where TStateMachine : IAsyncStateMachine
     {

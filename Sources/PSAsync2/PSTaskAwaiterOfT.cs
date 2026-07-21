@@ -3,17 +3,22 @@ using System.Runtime.CompilerServices;
 
 namespace PSAsync2;
 
+#pragma warning disable CA1815
+
 public readonly struct PSTaskAwaiter<T> :
     ICriticalNotifyCompletion
 {
     private readonly PSTaskState<T> _state;
 
-    internal PSTaskAwaiter(PSTaskState<T> state)
+    internal PSTaskAwaiter(
+        PSTaskState<T> state)
     {
+        ArgumentNullException.ThrowIfNull(state);
+
         this._state = state;
     }
 
-    public bool IsCompleted => this._state?.IsCompleted ?? true;
+    public bool IsCompleted => this._state.IsCompleted;
 
     /// <inheritdoc />
     void INotifyCompletion.OnCompleted(Action continuation)
@@ -33,6 +38,6 @@ public readonly struct PSTaskAwaiter<T> :
 
     public T GetResult()
     {
-        return this._state is null ? default! : this._state.GetResult();
+        return this._state.GetResult();
     }
 }

@@ -109,7 +109,7 @@ public sealed class AsyncMethodRunnerTests
     [TestMethod]
     public void 協調的キャンセルで中断される()
     {
-        using var cts = new System.Threading.CancellationTokenSource();
+        using var cts = new CancellationTokenSource();
         var reached = false;
 
         Assert.ThrowsExactly<TaskCanceledException>(() =>

@@ -1,6 +1,12 @@
 using System;
 using System.Threading;
 
+#if NET9_0_OR_GREATER
+using Lock = System.Threading.Lock;
+#else
+using Lock = System.Object;
+#endif
+
 namespace PSAsync2;
 
 /// <summary>
@@ -21,8 +27,7 @@ public sealed class CmdletCancellation :
     IDisposable
 {
     private readonly CancellationTokenSource _cts = new();
-
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
 
     private bool _disposed;
 

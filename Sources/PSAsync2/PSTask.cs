@@ -3,32 +3,35 @@ using System.Runtime.CompilerServices;
 
 namespace PSAsync2;
 
+#pragma warning disable CA1815
+
 [AsyncMethodBuilder(typeof(AsyncPSTaskMethodBuilder))]
 public readonly struct PSTask
 {
-    private readonly PSTaskState _state;
-
-    internal PSTask(PSTaskState state)
+    internal PSTask(
+        PSTaskState<VoidResult> state)
     {
-        this._state = state;
+        ArgumentNullException.ThrowIfNull(state);
+
+        this.State = state;
     }
 
-    internal PSTaskState State => this._state;
+    internal PSTaskState<VoidResult> State { get; }
 
-    public bool IsCompleted => this._state?.IsCompleted ?? true;
+    public bool IsCompleted => this.State.IsCompleted;
 
     public PSTaskAwaiter GetAwaiter()
     {
-        return new(this._state);
+        return new(this.State);
     }
 
     internal void SetCompleted()
     {
-        this._state?.SetCompleted();
+        this.State.SetResult(default);
     }
 
     internal void SetException(Exception exception)
     {
-        this._state?.SetException(exception);
+        this.State.SetException(exception);
     }
 }
