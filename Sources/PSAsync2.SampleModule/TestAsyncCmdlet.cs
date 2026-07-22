@@ -3,6 +3,8 @@ using System.Management.Automation;
 using System.Threading;
 using System.Threading.Tasks;
 
+using JetBrains.Annotations;
+
 namespace PSAsync2.SampleModule;
 
 // AsyncCmdlet 基底クラスを使ったサンプル。
@@ -13,6 +15,7 @@ namespace PSAsync2.SampleModule;
 //
 // この基底クラスの利用は必須ではなく、あくまで既定の配線を代行するだけのもの。
 [Cmdlet(VerbsDiagnostic.Test, "AsyncCmdlet")]
+[PublicAPI]
 public sealed class TestAsyncCmdlet :
     AsyncCmdlet
 {

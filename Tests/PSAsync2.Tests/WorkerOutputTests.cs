@@ -1,0 +1,107 @@
+#if NET
+
+using System;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Management.Automation;
+using System.Management.Automation.Runspaces;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace PSAsync2.Tests;
+
+/// <summary>
+/// ワーカースレッド直からの出力 API (<see cref="CmdletOutputExtensions"/>) の E2E テスト。
+/// 複数ワーカーを並行に立て、各ワーカーが <c>WriteObjectAsync</c> で出力しても、全ての出力が
+/// 取りこぼしなくパイプラインに届くことを検証する (design.md §8.4 の「並行 fan-out + ストリーム出力」)。
+/// </summary>
+/// <remarks>
+/// PowerShell はパイプラインスレッド以外からの <c>WriteObject</c> を例外で拒否する。したがって
+/// 「エラー無く N 件の出力が届く」こと自体が、出力アクションがパイプラインスレッドで実行された証拠になる
+/// (アクションが実行されたスレッドの同一性そのものは <c>PSTaskPumpPostAsyncTests</c> で別途実証済み)。
+/// </remarks>
+[TestClass]
+public sealed class WorkerOutputTests
+{
+    [TestMethod]
+    public void 並行ワーカーからのWriteObjectAsyncが取りこぼしなくパイプラインに届く()
+    {
+        var iss = InitialSessionState.CreateDefault2();
+
+        iss.Commands.Add(new SessionStateCmdletEntry(
+            "Test-WorkerOutput",
+            typeof(WorkerOutputProbeCommand),
+            helpFileName: null));
+
+        Collection<PSObject> results;
+
+        using (var runspace = RunspaceFactory.CreateRunspace(iss))
+        {
+            runspace.Open();
+
+            using var shell = PowerShell.Create();
+            shell.Runspace = runspace;
+            shell.AddCommand("Test-WorkerOutput");
+
+            results = shell.Invoke();
+
+            Assert.IsFalse(shell.HadErrors, "cmdlet 実行中にエラーが発生しました。");
+        }
+
+        var outputs = results
+            .Select(o => o.BaseObject)
+            .OfType<int>()
+            .OrderBy(static i => i)
+            .ToList();
+
+        // ワーカー数 × ステップ数 の出力が、取りこぼし・重複なく届いていること。
+        var expected = Enumerable
+            .Range(0, WorkerOutputProbeCommand.Workers)
+            .SelectMany(w => Enumerable.Repeat(w, WorkerOutputProbeCommand.Steps))
+            .OrderBy(static i => i)
+            .ToList();
+
+        Assert.AreSequenceEqual(expected, outputs, "出力に取りこぼしまたは重複があります。");
+    }
+}
+
+/// <summary>
+/// 複数ワーカーを <see cref="Task.Run(Action)"/> で並行に立て、各ワーカーが自分のインデックスを
+/// <see cref="CmdletOutputExtensions.WriteObjectAsync(Cmdlet, object?, CancellationToken)"/> で
+/// 出力する検証用 cmdlet。ワーカー直から <c>WriteObject</c> を呼ぶと PowerShell に拒否されるため、
+/// この cmdlet がエラー無く完走すること自体が出力の元スレッド保証を意味する。
+/// </summary>
+[Cmdlet(VerbsDiagnostic.Test, "WorkerOutput")]
+public sealed class WorkerOutputProbeCommand :
+    Cmdlet
+{
+    public const int Workers = 4;
+
+    public const int Steps = 5;
+
+    /// <inheritdoc />
+    protected override void ProcessRecord()
+    {
+        this.RunAsyncMethod(this.ProcessRecordAsync);
+    }
+
+    private async PSTask ProcessRecordAsync(
+        CancellationToken cancellationToken)
+    {
+        var workers = Enumerable
+            .Range(0, Workers)
+            .Select(worker => Task.Run(
+                async () =>
+                {
+                    for (var step = 0; step < Steps; step++)
+                    {
+                        await this.WriteObjectAsync(worker, cancellationToken);
+                    }
+                },
+                cancellationToken));
+
+        await Task.WhenAll(workers);
+    }
+}
+
+#endif

@@ -1,13 +1,15 @@
 using System;
 using System.Runtime.CompilerServices;
 
+using JetBrains.Annotations;
+
 namespace PSAsync2;
 
 #pragma warning disable CA1815, CA1822
 
-// ReSharper disable UnusedMember.Global
 public readonly struct PSTaskMethodBuilder
 {
+    [PublicAPI]
     public static PSTaskMethodBuilder Create()
     {
         return new()
@@ -16,6 +18,7 @@ public readonly struct PSTaskMethodBuilder
         };
     }
 
+    [PublicAPI]
     public void Start<TStateMachine>(ref TStateMachine stateMachine)
         where TStateMachine : IAsyncStateMachine
     {
@@ -24,18 +27,22 @@ public readonly struct PSTaskMethodBuilder
         stateMachine.MoveNext();
     }
 
+    [PublicAPI]
     public void SetStateMachine(IAsyncStateMachine stateMachine)
     {
         ArgumentNullException.ThrowIfNull(stateMachine);
     }
 
+    [PublicAPI]
     public PSTask Task { get; private init; }
 
+    [PublicAPI]
     public void SetResult()
     {
         this.Task.SetCompleted();
     }
 
+    [PublicAPI]
     public void SetException(Exception ex)
     {
         ArgumentNullException.ThrowIfNull(ex);
@@ -43,6 +50,7 @@ public readonly struct PSTaskMethodBuilder
         this.Task.SetException(ex);
     }
 
+    [PublicAPI]
     public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
         where TAwaiter : INotifyCompletion
         where TStateMachine : IAsyncStateMachine
@@ -52,6 +60,7 @@ public readonly struct PSTaskMethodBuilder
         awaiter.OnCompleted(PSTaskContinuation.Wrap(pump, moveNext));
     }
 
+    [PublicAPI]
     public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
         where TAwaiter : ICriticalNotifyCompletion
         where TStateMachine : IAsyncStateMachine

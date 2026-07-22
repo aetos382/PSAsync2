@@ -56,7 +56,10 @@ public sealed class AsyncOperationContextTests
         var cmdlet = new ProbeCommand();
 
         // まず一度実行してコンテキストを生成させる (StopAsyncMethods は無ければ何もしない)。
-        AsyncMethodRunner.RunAsyncMethod(cmdlet, async _ => await Task.CompletedTask);
+        AsyncMethodRunner.RunAsyncMethod(
+            cmdlet,
+            async _ => await Task.CompletedTask,
+            this._testContext.CancellationToken);
 
         Assert.IsTrue(AsyncOperationContext.TryGet(cmdlet, out var context));
         Assert.IsFalse(context.Token.IsCancellationRequested);
@@ -80,26 +83,31 @@ public sealed class AsyncOperationContextTests
     [TestMethod]
     public void StopAsyncMethodsで進行中のレコードが中断される()
     {
+        var testCancellationToken = this._testContext.CancellationToken;
+
         var cmdlet = new ProbeCommand();
         var reached = false;
 
         // StopProcessing を模し、別スレッドから少し遅れて停止する。
-        _ = Task.Run(async () =>
-        {
-            await Task.Delay(50, CancellationToken.None);
-            AsyncMethodRunner.StopAsyncMethods(cmdlet);
-        });
+        _ = Task.Run(
+            async () =>
+            {
+                await Task.Delay(50, CancellationToken.None);
+                AsyncMethodRunner.StopAsyncMethods(cmdlet);
+            },
+            testCancellationToken);
 
         Assert.Throws<OperationCanceledException>(() =>
         {
             AsyncMethodRunner.RunAsyncMethod(
                 cmdlet,
-                async ct =>
+                async cancellationToken =>
                 {
                     // 寿命トークンが結合されているので、StopAsyncMethods で ct が発火する。
-                    await Task.Delay(10_000, ct);
+                    await Task.Delay(10_000, cancellationToken);
                     reached = true;
-                });
+                },
+                testCancellationToken);
         });
 
         Assert.IsFalse(reached);
@@ -108,24 +116,28 @@ public sealed class AsyncOperationContextTests
     [TestMethod]
     public void ユーザートークンでも進行中のレコードが中断される()
     {
+        var testCancellationToken = this._testContext.CancellationToken;
+
         var cmdlet = new ProbeCommand();
         using var userCts = new CancellationTokenSource();
         var reached = false;
 
-        _ = Task.Run(async () =>
-        {
-            await Task.Delay(50, CancellationToken.None);
-            userCts.Cancel();
-        });
+        _ = Task.Run(
+            async () =>
+            {
+                await Task.Delay(50, CancellationToken.None);
+                userCts.Cancel();
+            },
+            testCancellationToken);
 
         Assert.Throws<OperationCanceledException>(() =>
         {
             AsyncMethodRunner.RunAsyncMethod(
                 cmdlet,
-                async ct =>
+                async cancellationToken =>
                 {
                     // 寿命トークンと結合されたユーザートークンでも中断できること。
-                    await Task.Delay(10_000, ct);
+                    await Task.Delay(10_000, cancellationToken);
                     reached = true;
                 },
                 userCts.Token);
@@ -140,7 +152,10 @@ public sealed class AsyncOperationContextTests
         var cmdlet = new ProbeCommand();
 
         AsyncMethodRunner.StopAsyncMethods(cmdlet); // まだコンテキストが無いので効果なし
-        AsyncMethodRunner.RunAsyncMethod(cmdlet, async _ => await Task.CompletedTask); // ここで生成
+        AsyncMethodRunner.RunAsyncMethod(
+            cmdlet,
+            async _ => await Task.CompletedTask,
+            this._testContext.CancellationToken); // ここで生成
         AsyncMethodRunner.StopAsyncMethods(cmdlet); // 以降を止める
 
         var reached = false;
@@ -149,11 +164,12 @@ public sealed class AsyncOperationContextTests
         {
             AsyncMethodRunner.RunAsyncMethod(
                 cmdlet,
-                async ct =>
+                async cancellationToken =>
                 {
-                    await Task.Delay(10_000, ct);
+                    await Task.Delay(10_000, cancellationToken);
                     reached = true;
-                });
+                },
+                this._testContext.CancellationToken);
         });
 
         Assert.IsFalse(reached);
@@ -166,11 +182,12 @@ public sealed class AsyncOperationContextTests
 
         var result = AsyncMethodRunner.RunAsyncMethod(
             cmdlet,
-            async ct =>
+            async cancellationToken =>
             {
-                await Task.Delay(10, ct);
+                await Task.Delay(10, cancellationToken);
                 return 42;
-            });
+            },
+            this._testContext.CancellationToken);
 
         Assert.AreEqual(42, result);
     }
@@ -184,40 +201,56 @@ public sealed class AsyncOperationContextTests
         {
             AsyncMethodRunner.RunAsyncMethod<int>(
                 cmdlet,
-                async ct =>
+                async _ =>
                 {
                     await Task.Yield();
                     throw new InvalidOperationException("boom");
-                });
+                },
+                this._testContext.CancellationToken);
         });
     }
 
     [TestMethod]
     public void 値を返すRunAsyncMethodでも進行中のレコードが中断される()
     {
+        var testCancellationToken = this._testContext.CancellationToken;
+
         var cmdlet = new ProbeCommand();
 
-        _ = Task.Run(async () =>
-        {
-            await Task.Delay(50, CancellationToken.None);
-            AsyncMethodRunner.StopAsyncMethods(cmdlet);
-        });
+        _ = Task.Run(
+            async () =>
+            {
+                await Task.Delay(50, CancellationToken.None);
+                AsyncMethodRunner.StopAsyncMethods(cmdlet);
+            },
+            testCancellationToken);
 
         Assert.Throws<OperationCanceledException>(() =>
         {
             AsyncMethodRunner.RunAsyncMethod(
                 cmdlet,
-                async ct =>
+                async cancellationToken =>
                 {
-                    await Task.Delay(10_000, ct);
+                    await Task.Delay(10_000, cancellationToken);
                     return 1;
-                });
+                },
+                testCancellationToken);
         });
     }
 
     private sealed class ProbeCommand : Cmdlet
     {
     }
+
+    public AsyncOperationContextTests(
+        TestContext testContext)
+    {
+        ArgumentNullException.ThrowIfNull(testContext);
+
+        this._testContext = testContext;
+    }
+
+    private readonly TestContext _testContext;
 }
 
 #endif

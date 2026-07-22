@@ -1,0 +1,4 @@
+[*.cs]
+# ルート ディレクトリの .globalconfig で suggestion になっているので
+# Tests/Directory.Build.props で <NoWarn> に指定しても効かない
+dotnet_diagnostic.CS1591.severity = none

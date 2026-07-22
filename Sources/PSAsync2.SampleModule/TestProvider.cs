@@ -3,6 +3,8 @@ using System.Management.Automation.Provider;
 using System.Threading;
 using System.Threading.Tasks;
 
+using JetBrains.Annotations;
+
 namespace PSAsync2.SampleModule;
 
 // CmdletProvider から非同期メソッドを回すサンプル。
@@ -12,6 +14,7 @@ namespace PSAsync2.SampleModule;
 // ため、Cmdlet の層 1 のような「無設定キャンセル連携」は使えない。よって net10.0 であっても
 // StopProcessing をオーバーライドして StopAsyncMethods(this) を呼ぶ配線が必須になる。
 [CmdletProvider("Test", ProviderCapabilities.None)]
+[PublicAPI]
 public sealed class TestProvider :
     ItemCmdletProvider
 {
@@ -26,7 +29,7 @@ public sealed class TestProvider :
     protected override void GetItem(
         string path)
     {
-        this.RunAsyncMethod(ct => this.GetItemAsync(path, ct));
+        this.RunAsyncMethod(cancellationToken => this.GetItemAsync(path, cancellationToken));
     }
 
     /// <inheritdoc />

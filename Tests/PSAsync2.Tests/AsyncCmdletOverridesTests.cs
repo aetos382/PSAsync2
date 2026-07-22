@@ -48,6 +48,7 @@ public sealed class AsyncCmdletOverridesTests
         Assert.AreSame(first, second);
     }
 
+#pragma warning disable CA1812
     private sealed class NoOverrideCmdlet :
         AsyncCmdlet;
 
@@ -82,4 +83,5 @@ public sealed class AsyncCmdletOverridesTests
             return PSTask.CompletedTask;
         }
     }
+#pragma warning restore
 }

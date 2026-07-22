@@ -70,6 +70,9 @@ ProcessRecord (メインスレッド, PowerShell が呼ぶ)
 - `Install()` — 現在のスレッドをポンプスレッドとして登録。ネスト実行は例外で拒否。
 - `Post(Action)` — 継続をキュー（`BlockingCollection<Action>`）へ積む。**任意のスレッドから安全**。
   破棄後に遅れて届いた継続は握り潰す（キャンセル後のバックグラウンド処理対策）。
+- `PostAsync(Action, ct)` — Post したアクションがメインで実行し終わるのを待てる `Task` を返す
+  ([§8.4](#84-ワーカースレッド直からの出力-apiwriteprogressasync-等実装済み))。投入済み未実行の作業を追跡し、
+  ポンプ破棄・キャンセル時に `OperationCanceledException` で叩き起こしてワーカーの hang を防ぐ。
 - `Run(isCompleted, ct)` — `isCompleted()` が真になるまでキューを消費し続ける。
   `ct` がシグナルされると `Take(ct)` が中断され、残キューを可能な限り捌いてから
   `OperationCanceledException` を送出する。
@@ -375,7 +378,18 @@ Cmdlet の層 1 のような「無設定キャンセル連携」は使えず、P
 - **目標 4: Source Generator** — `ProcessRecord`→`RunAsyncMethod` 配線を生成する際に、
   cmdlet 寿命トークンを自動結線する。同じく利用者は寿命を選ばない。
 
-### 8.4 ワーカースレッド直からの出力 API（`WriteProgressAsync` 等）
+### 8.4 ワーカースレッド直からの出力 API（`WriteProgressAsync` 等）（**実装済み**）
+
+> **実装状況**: [PSTaskPump.PostAsync](../Sources/PSAsync2/PSTaskPump.cs) と
+> [PumpWorkItem](../Sources/PSAsync2/PumpWorkItem.cs)、[CmdletOutputExtensions](../Sources/PSAsync2/CmdletOutputExtensions.cs)
+> （`WriteObjectAsync` / `WriteProgressAsync` / `WriteWarningAsync` / `WriteVerboseAsync` /
+> `WriteDebugAsync` / `WriteErrorAsync`）を実装済み。ポンプは
+> [AsyncOperationContext](../Sources/PSAsync2/AsyncOperationContext.cs) の `AttachPump` /
+> `DetachPump` / `TryGetActivePump` でフェーズ 1 回ごとにコンテキストへ結び付き、ワーカーは
+> `TryGet(owner)` → `TryGetActivePump` でポンプを引く。サンプルは
+> [TestParallelProgressCmdlet](../Sources/PSAsync2.SampleModule/TestParallelProgressCmdlet.cs)、
+> 検証は [PSTaskPumpPostAsyncTests](../Tests/PSAsync2.Tests/PSTaskPumpPostAsyncTests.cs)（ポンプ単体）と
+> [WorkerOutputTests](../Tests/PSAsync2.Tests/WorkerOutputTests.cs)（E2E, 並行 fan-out）。
 
 `await` の継続経由でメインスレッドに戻ってから同期 `WriteObject` を呼ぶ「素朴なケース」は、
 [§4 の元スレッド保証](#4-際立った設計特性)でそのまま安全に動く。ここに Async 版の出力 API は要らない。
@@ -394,27 +408,27 @@ Cmdlet の層 1 のような「無設定キャンセル連携」は使えず、P
 これを今の設計に載せるには、**3 つの不足**を埋める必要がある。単独機能では作れず、
 [§8.1 の CWT コンテキスト層](#81-cwt-ベースのコンテキスト層を導入する実装済み)と不可分である点に注意。
 
-1. **`Post` の完了を待てない。** 現在の [`PSTaskPump.Post`](../Sources/PSAsync2/PSTaskPump.cs) は
-   `void` で「積みっぱなし」。`await WriteProgressAsync(...)` を成立させるには、
-   「Post したアクションがメインで実行し終わるのを待てる `PSTask` を返す」API（`PostAsync` 相当）が要る。
-   完了通知には既存の `PSTaskState` がそのまま使えるので実装は素直。過去作の `AwaitableAction`
-   （TCS で往復完了を橋渡し）に相当する層。
+1. **`Post` の完了を待てない。** 投げっぱなしの [`PSTaskPump.Post`](../Sources/PSAsync2/PSTaskPump.cs)（`void`）に
+   加え、「Post したアクションがメインで実行し終わるのを待てる `Task` を返す」`PostAsync` を新設した。
+   完了通知はワーカーからの `await` をまたぐクロススレッド境界を持つため、ポンプスレッド専用の
+   `PSTaskState` ではなくスレッドセーフな `TaskCompletionSource<VoidResult>` を [PumpWorkItem](../Sources/PSAsync2/PumpWorkItem.cs)
+   に持たせた（非ジェネリック `TaskCompletionSource` は net481/netstandard2.0 に無いため `VoidResult` を据える）。
+   過去作の `AwaitableAction`（TCS で往復完了を橋渡し）に相当する層。
 
-2. **ワーカーからポンプが見えない。** `WriteProgressAsync` は「今どのポンプへ Post するか」を
-   知る必要があるが、呼ぶのはワーカースレッドなので `PSTaskPump.Current`（ThreadStatic）は **null**。
-   よって **cmdlet インスタンスからポンプ（を包むコンテキスト）を引く**しかなく、
-   §8.1 の CWT[cmdlet] コンテキストが前提になる。過去作が全て `GetContext(cmdlet)` を経由するのはこのため。
+2. **ワーカーからポンプが見えない。** ワーカースレッドでは `PSTaskPump.Current`（ThreadStatic）は **null**。
+   そこで `RunCore` がフェーズの間だけ [AsyncOperationContext](../Sources/PSAsync2/AsyncOperationContext.cs) に
+   ポンプを `AttachPump` し（`finally` で `DetachPump`）、出力 API は `AsyncOperationContext.TryGet(owner)` →
+   `TryGetActivePump` でポンプを引く。§8.1 の CWT[cmdlet] コンテキストが前提。
 
-3. **キャンセル時にワーカーが hang する。** 現在の `Post` はポンプ破棄後に届いた継続を
-   **握り潰す**（投げっぱなし前提なので成立している）。だが `PostAsync` には「完了を待っている人」が
-   いるため、握り潰すとその `PSTask` が永遠に完了せず、ワーカー（および `Task.WhenAll`）が hang する。
-   ポンプ破棄・キャンセル時に、キュー内の未実行 `PostAsync` を
-   `SetException(OperationCanceledException)` で叩き起こす後始末が要る。過去作は Post するアクション自体を
-   キャンセル可能な `Task` にして（`GetConsumingEnumerable(ct)` ＋ リンクトークン）これを防いでいた。
+3. **キャンセル時にワーカーが hang する。** `PostAsync` には「完了を待っている人」がいるため、
+   破棄後に握り潰すと `Task` が永遠に完了せずワーカー（`Task.WhenAll`）が hang する。そこで
+   ポンプは投入済み未実行の `PumpWorkItem` を `_pending` で追跡し、`Dispose` 時に残った作業を
+   `TrySetCanceled` で叩き起こす。破棄後に届いた `PostAsync` も即キャンセルし、各作業は自身の
+   `CancellationToken`（利用者トークン）でも待機を解除できる。
 
 > まとめ: **ワーカー直出力は「行けるが CWT コンテキスト層と同時にしか作れない」。**
-> かつ、今の投げっぱなし `Post` には無い 2 つの契約（完了待ち・キャンセル時の hang 回避）を
-> 追加する必要がある。したがって着手順は **コンテキスト層 → 出力 Async API** で固定される。
+> かつ、投げっぱなし `Post` には無い 2 つの契約（完了待ち・キャンセル時の hang 回避）を
+> 追加した。着手順は **コンテキスト層 → 出力 Async API** で固定され、その順で実装済み。
 
 ### 8.5 実装の着手順（案）
 
@@ -451,8 +465,12 @@ Cmdlet の層 1 のような「無設定キャンセル連携」は使えず、P
    （[AsyncMethodRunner](../Sources/PSAsync2/AsyncMethodRunner.cs)）。寿命所有・リンク結合・キャンセル連携は
    void 版と同一で、`RunCore<T>` が `GetAwaiter().GetResult()` の戻り値をそのまま返す。これは
    Provider 用オプション基底クラス（`AsyncItemCmdletProvider` 等、未着手）の前提になる。
-6. `Post` の完了待ち版（`PostAsync`）とキャンセル時の hang 回避を実装し、その上に
-   `WriteProgressAsync` などワーカー直出力 API を載せる（8.4）。CWT コンテキスト層が前提。**未着手**。
+6. ~~`Post` の完了待ち版（`PostAsync`）とキャンセル時の hang 回避を実装し、その上に
+   `WriteProgressAsync` などワーカー直出力 API を載せる（8.4）。~~ **完了**。
+   [PSTaskPump.PostAsync](../Sources/PSAsync2/PSTaskPump.cs) / [PumpWorkItem](../Sources/PSAsync2/PumpWorkItem.cs) と
+   [CmdletOutputExtensions](../Sources/PSAsync2/CmdletOutputExtensions.cs) を追加し、
+   [AsyncOperationContext](../Sources/PSAsync2/AsyncOperationContext.cs) にフェーズ寿命のポンプ結び付け
+   （`AttachPump` / `DetachPump` / `TryGetActivePump`）を持たせた（詳細は §8.4）。
 7. Source Generator（目標 4）で配線を自動化する。**未着手**。
 
 Aerie.PowerShell.Async の **Context（cmdlet 寿命）/ Scope（メソッド 1 回）2 層構造**が、

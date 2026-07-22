@@ -8,6 +8,8 @@ using System.Management.Automation.Runspaces;
 using System.Threading;
 using System.Threading.Tasks;
 
+using JetBrains.Annotations;
+
 namespace PSAsync2.Tests;
 
 /// <summary>
@@ -30,7 +32,7 @@ public sealed class AsyncCmdletTests
             .OfType<int>()
             .ToList();
 
-        Assert.IsTrue(threadIds.Count >= 4, $"出力が不足しています: {threadIds.Count} 件。");
+        Assert.IsGreaterThanOrEqualTo(4, threadIds.Count, $"出力が不足しています: {threadIds.Count} 件。");
 
         var first = threadIds[0];
         foreach (var id in threadIds)
@@ -53,7 +55,7 @@ public sealed class AsyncCmdletTests
             .ToList();
 
         // ProcessRecordAsync の 1 件だけが出力され、Begin/End は動いていないこと。
-        CollectionAssert.AreEqual(new[] { "process" }, phases);
+        Assert.AreSequenceEqual(["process"], phases);
     }
 
     [TestMethod]
@@ -68,7 +70,7 @@ public sealed class AsyncCmdletTests
             .OfType<string>()
             .ToList();
 
-        CollectionAssert.AreEqual(new[] { "begin", "process", "end" }, phases);
+        Assert.AreSequenceEqual(["begin", "process", "end"], phases);
     }
 
     private static Collection<PSObject> InvokeCommand<TCommand>(
@@ -77,6 +79,7 @@ public sealed class AsyncCmdletTests
         where TCommand : Cmdlet
     {
         var iss = InitialSessionState.CreateDefault2();
+
         iss.Commands.Add(new SessionStateCmdletEntry(
             $"{verb}-{noun}",
             typeof(TCommand),
@@ -99,6 +102,7 @@ public sealed class AsyncCmdletTests
 
 /// <summary>各 await の後に現在のスレッドID を WriteObject する、AsyncCmdlet 版の検証用 cmdlet。</summary>
 [Cmdlet(Verb, Noun)]
+[UsedImplicitly]
 public sealed class AsyncCmdletProbeCommand :
     AsyncCmdlet
 {
@@ -124,6 +128,7 @@ public sealed class AsyncCmdletProbeCommand :
 
 /// <summary>ProcessRecordAsync のみをオーバーライドし、Begin/End は既定実装のままにする cmdlet。</summary>
 [Cmdlet(Verb, Noun)]
+[UsedImplicitly]
 public sealed class ProcessOnlyCommand :
     AsyncCmdlet
 {
@@ -141,6 +146,7 @@ public sealed class ProcessOnlyCommand :
 
 /// <summary>全フェーズをオーバーライドし、実行順を出力する cmdlet。</summary>
 [Cmdlet(Verb, Noun)]
+[UsedImplicitly]
 public sealed class AllPhasesCommand :
     AsyncCmdlet
 {

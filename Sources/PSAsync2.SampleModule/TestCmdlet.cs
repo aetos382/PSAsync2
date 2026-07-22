@@ -3,6 +3,8 @@ using System.Management.Automation;
 using System.Threading;
 using System.Threading.Tasks;
 
+using JetBrains.Annotations;
+
 namespace PSAsync2.SampleModule;
 
 // このサンプルの要点: Cmdlet に IDisposable もキャンセル源のフィールドも持たせていない。
@@ -16,6 +18,7 @@ namespace PSAsync2.SampleModule;
 // - 古い環境 (net481 / netstandard2.0): PipelineStopToken が無いため StopProcessing を
 //   オーバーライドし、StopAsyncMethods(this) でキャンセルを発火させる (= 実装者の責務)。
 [Cmdlet(VerbsDiagnostic.Test, "Cmdlet")]
+[PublicAPI]
 public sealed class TestCmdlet : Cmdlet
 {
     /// <inheritdoc />

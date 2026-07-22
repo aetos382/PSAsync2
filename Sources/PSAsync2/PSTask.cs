@@ -1,6 +1,8 @@
 using System;
 using System.Runtime.CompilerServices;
 
+using JetBrains.Annotations;
+
 namespace PSAsync2;
 
 #pragma warning disable CA1815
@@ -28,6 +30,7 @@ public readonly struct PSTask
 
     internal PSTaskState<VoidResult> State { get; }
 
+    [PublicAPI]
     public bool IsCompleted => this.State.IsCompleted;
 
     public PSTaskAwaiter GetAwaiter()

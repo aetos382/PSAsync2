@@ -19,7 +19,10 @@ public sealed class PipelineStopTokenTests
     [TestMethod]
     public void PipelineStopTokenでStopProcessingなしにキャンセルできる()
     {
+        var testCancellationToken = this._testContext.CancellationToken;
+
         var iss = InitialSessionState.CreateDefault2();
+
         iss.Commands.Add(new SessionStateCmdletEntry(
             "Test-PipelineStop",
             typeof(PipelineStopProbeCommand),
@@ -36,7 +39,7 @@ public sealed class PipelineStopTokenTests
         var async = shell.BeginInvoke();
 
         Assert.IsTrue(
-            PipelineStopProbeCommand.Started.Wait(TimeSpan.FromSeconds(5)),
+            PipelineStopProbeCommand.Started.Wait(TimeSpan.FromSeconds(5), testCancellationToken),
             "cmdlet が開始しませんでした。");
 
         // ユーザーの Ctrl+C 相当。PowerShell がワーカースレッドで停止を伝える。
@@ -47,7 +50,7 @@ public sealed class PipelineStopTokenTests
             "ProcessRecord 開始時に PipelineStopToken.CanBeCanceled が false でした。");
 
         Assert.IsTrue(
-            PipelineStopProbeCommand.Canceled.Wait(TimeSpan.FromSeconds(5)),
+            PipelineStopProbeCommand.Canceled.Wait(TimeSpan.FromSeconds(5), testCancellationToken),
             "PipelineStopToken がキャンセルされませんでした。");
 
         try
@@ -59,6 +62,16 @@ public sealed class PipelineStopTokenTests
             // 停止時の想定内の例外。
         }
     }
+
+    public PipelineStopTokenTests(
+        TestContext testContext)
+    {
+        ArgumentNullException.ThrowIfNull(testContext);
+
+        this._testContext = testContext;
+    }
+
+    private readonly TestContext _testContext;
 }
 
 /// <summary>
@@ -72,7 +85,9 @@ public sealed class PipelineStopProbeCommand : Cmdlet
 
     public static readonly ManualResetEventSlim Canceled = new();
 
+#pragma warning disable CA2211 // テスト用
     public static bool StopTokenCanBeCanceledAtStart;
+#pragma warning restore CA2211
 
     /// <inheritdoc />
     protected override void ProcessRecord()
@@ -91,7 +106,7 @@ public sealed class PipelineStopProbeCommand : Cmdlet
 
         try
         {
-            // ct を尊重して長時間待機。停止されれば OCE で抜ける。
+            // cancellationToken を尊重して長時間待機。停止されれば OCE で抜ける。
             await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
         }
         catch (OperationCanceledException)

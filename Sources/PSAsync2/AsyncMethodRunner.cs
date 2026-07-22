@@ -3,6 +3,8 @@ using System.Management.Automation;
 using System.Management.Automation.Provider;
 using System.Threading;
 
+using JetBrains.Annotations;
+
 namespace PSAsync2;
 
 /// <summary>
@@ -40,7 +42,7 @@ public static class AsyncMethodRunner
     /// </param>
     public static void RunAsyncMethod(
         Cmdlet cmdlet,
-        Func<CancellationToken, PSTask> method,
+        [InstantHandle] Func<CancellationToken, PSTask> method,
         CancellationToken userToken = default)
     {
         ArgumentNullException.ThrowIfNull(cmdlet);
@@ -70,7 +72,7 @@ public static class AsyncMethodRunner
     /// </param>
     public static void RunAsyncMethod(
         CmdletProvider provider,
-        Func<CancellationToken, PSTask> method,
+        [InstantHandle] Func<CancellationToken, PSTask> method,
         CancellationToken userToken = default)
     {
         ArgumentNullException.ThrowIfNull(provider);
@@ -94,7 +96,7 @@ public static class AsyncMethodRunner
     /// <returns><paramref name="method"/> の実行結果。</returns>
     public static T RunAsyncMethod<T>(
         Cmdlet cmdlet,
-        Func<CancellationToken, PSTask<T>> method,
+        [InstantHandle] Func<CancellationToken, PSTask<T>> method,
         CancellationToken userToken = default)
     {
         ArgumentNullException.ThrowIfNull(cmdlet);
@@ -120,7 +122,7 @@ public static class AsyncMethodRunner
     /// <returns><paramref name="method"/> の実行結果。</returns>
     public static T RunAsyncMethod<T>(
         CmdletProvider provider,
-        Func<CancellationToken, PSTask<T>> method,
+        [InstantHandle] Func<CancellationToken, PSTask<T>> method,
         CancellationToken userToken = default)
     {
         ArgumentNullException.ThrowIfNull(provider);
@@ -147,7 +149,7 @@ public static class AsyncMethodRunner
         // 寿命の CTS へリスナーが積もらないようにする。
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(context.Token, userToken);
 
-        RunCore(method, linked.Token);
+        RunCore(method, linked.Token, context);
     }
 
     /// <summary>
@@ -163,7 +165,7 @@ public static class AsyncMethodRunner
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(context.Token, userToken);
 
-        return RunCore(method, linked.Token);
+        return RunCore(method, linked.Token, context);
     }
 
     /// <summary>
@@ -181,7 +183,7 @@ public static class AsyncMethodRunner
     /// メソッドへ渡すと同時に、ポンプの待機を中断するために監視されるトークン。
     /// </param>
     internal static void RunAsyncMethod(
-        Func<CancellationToken, PSTask> method,
+        [InstantHandle] Func<CancellationToken, PSTask> method,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(method);
@@ -235,40 +237,63 @@ public static class AsyncMethodRunner
 
     private static void RunCore(
         Func<CancellationToken, PSTask> method,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AsyncOperationContext? context = null)
     {
         using var pump = PSTaskPump.Install();
 
-        var task = method(cancellationToken);
-        var state = task.State;
+        // ワーカースレッドの出力 API (WriteProgressAsync 等) がこのポンプを引けるよう、
+        // フェーズの間だけコンテキストにポンプを結び付ける。context が無い (単体テスト用の
+        // 生トークン経路) 場合はワーカー直出力の対象外なので結び付けない。
+        context?.AttachPump(pump);
 
-        if (!state.IsCompleted)
+        try
         {
-            // 未完了の await が一度でもあれば、完了するまでポンプを回す。
-            pump.Run(() => state.IsCompleted, cancellationToken);
-        }
+            var task = method(cancellationToken);
+            var state = task.State;
 
-        // 同期完了・非同期完了のいずれでも、例外があればここで呼び出し元スレッドへ再送出する。
-        task.GetAwaiter().GetResult();
+            if (!state.IsCompleted)
+            {
+                // 未完了の await が一度でもあれば、完了するまでポンプを回す。
+                pump.Run(() => state.IsCompleted, cancellationToken);
+            }
+
+            // 同期完了・非同期完了のいずれでも、例外があればここで呼び出し元スレッドへ再送出する。
+            task.GetAwaiter().GetResult();
+        }
+        finally
+        {
+            context?.DetachPump(pump);
+        }
     }
 
     private static T RunCore<T>(
         Func<CancellationToken, PSTask<T>> method,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AsyncOperationContext? context = null)
     {
         using var pump = PSTaskPump.Install();
 
-        var task = method(cancellationToken);
-        var state = task.State;
+        context?.AttachPump(pump);
 
-        if (!state.IsCompleted)
+        try
         {
-            // 未完了の await が一度でもあれば、完了するまでポンプを回す。
-            pump.Run(() => state.IsCompleted, cancellationToken);
-        }
+            var task = method(cancellationToken);
+            var state = task.State;
 
-        // 同期完了・非同期完了のいずれでも、例外があればここで呼び出し元スレッドへ再送出する。
-        // 完了していれば結果を、例外があれば再送出して返す。
-        return task.GetAwaiter().GetResult();
+            if (!state.IsCompleted)
+            {
+                // 未完了の await が一度でもあれば、完了するまでポンプを回す。
+                pump.Run(() => state.IsCompleted, cancellationToken);
+            }
+
+            // 同期完了・非同期完了のいずれでも、例外があればここで呼び出し元スレッドへ再送出する。
+            // 完了していれば結果を、例外があれば再送出して返す。
+            return task.GetAwaiter().GetResult();
+        }
+        finally
+        {
+            context?.DetachPump(pump);
+        }
     }
 }

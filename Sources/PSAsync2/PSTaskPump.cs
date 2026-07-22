@@ -1,6 +1,15 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
+
+#if NET9_0_OR_GREATER
+using Lock = System.Threading.Lock;
+#else
+using Lock = System.Object;
+#endif
 
 namespace PSAsync2;
 
@@ -15,6 +24,16 @@ internal sealed class PSTaskPump :
     private readonly BlockingCollection<Action> _queue = [];
 
     private readonly Thread _pumpThread;
+
+    /// <summary>
+    /// 投入済みだがまだ実行 (または破棄) されていない <see cref="PumpWorkItem"/> の集合。
+    /// 破棄時にここへ残った作業を叩き起こしてワーカーの hang を防ぐ。<see cref="_gate"/> で保護する。
+    /// </summary>
+    private readonly HashSet<PumpWorkItem> _pending = [];
+
+    private readonly Lock _gate = new();
+
+    private bool _disposed;
 
     private PSTaskPump()
     {
@@ -60,6 +79,59 @@ internal sealed class PSTaskPump :
             // キャンセル後にポンプが破棄された後、放置されたバックグラウンド処理から
             // 遅れて継続が届くことがある。実行するスレッドはもう居ないため無視する。
         }
+    }
+
+    /// <summary>
+    /// <paramref name="action"/> をポンプのキューに積み、それがメインスレッドで実行し終わるのを待てる
+    /// <see cref="Task"/> を返す。ワーカースレッドの真っ只中から <c>await pump.PostAsync(...)</c> の形で
+    /// メインスレッドへ処理を渡すために使う (<c>WriteProgress</c> などの元スレッド保証が要る出力 API)。
+    /// 任意のスレッドから安全に呼び出せる。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 投げっぱなしの <see cref="Post(Action)"/> と違い、完了を待っている人がいる。ポンプが破棄・
+    /// キャンセルされた場合、キューに残った (または以後届いた) 作業は <see cref="OperationCanceledException"/>
+    /// で叩き起こされ、ワーカーが永遠に待ち続けて hang するのを防ぐ。
+    /// </para>
+    /// </remarks>
+    /// <param name="action">メインスレッドで実行する作業。</param>
+    /// <param name="cancellationToken">この作業をキャンセルするトークン。</param>
+    /// <returns>作業の完了を表すタスク。</returns>
+    public Task PostAsync(
+        Action action,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+
+        var item = new PumpWorkItem(action, cancellationToken);
+
+        lock (this._gate)
+        {
+            if (this._disposed)
+            {
+                // 破棄後に届いた作業はメインスレッドで実行されないため、待機側を即座に叩き起こす。
+                item.Cancel(cancellationToken);
+                return item.Task;
+            }
+
+            this._pending.Add(item);
+        }
+
+        this.Post(() =>
+        {
+            lock (this._gate)
+            {
+                // 破棄が先着して既に叩き起こし済みなら、二重実行しない。
+                if (!this._pending.Remove(item))
+                {
+                    return;
+                }
+            }
+
+            item.Invoke();
+        });
+
+        return item.Task;
     }
 
     /// <summary>
@@ -114,6 +186,21 @@ internal sealed class PSTaskPump :
         if (Current == this)
         {
             Current = null;
+        }
+
+        // 未実行の PostAsync 作業を叩き起こし、await 中のワーカーが永遠に待ち続けるのを防ぐ。
+        PumpWorkItem[] pending;
+
+        lock (this._gate)
+        {
+            this._disposed = true;
+            pending = this._pending.ToArray();
+            this._pending.Clear();
+        }
+
+        foreach (var item in pending)
+        {
+            item.Cancel(new CancellationToken(canceled: true));
         }
 
         this._queue.Dispose();

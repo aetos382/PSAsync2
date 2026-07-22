@@ -29,10 +29,12 @@ public sealed class AsyncOperationContextRaceTests
     [TestMethod]
     public void Cancel実行中のDisposeはCancel完了を待つ()
     {
+        var testCancellationToken = this._testContext.CancellationToken;
         var context = AsyncOperationContext.GetOrCreate(new ProbeCommand());
 
         using var callbackEntered = new ManualResetEventSlim();
         using var allowCallbackToFinish = new ManualResetEventSlim();
+
         var callbackCompleted = false;
 
         // Cancel() が同期的に呼び出すコールバックを登録する。
@@ -40,14 +42,14 @@ public sealed class AsyncOperationContextRaceTests
         context.Token.Register(() =>
         {
             callbackEntered.Set();
-            allowCallbackToFinish.Wait();
+            allowCallbackToFinish.Wait(testCancellationToken);
             Thread.Sleep(20);
             callbackCompleted = true;
         });
 
-        var worker = Task.Run(context.Cancel);
+        var worker = Task.Run(context.Cancel, testCancellationToken);
 
-        callbackEntered.Wait();
+        callbackEntered.Wait(testCancellationToken);
 
         // StopProcessing (Cancel コールバック) が進行中のまま Dispose を走らせる。
         var disposeThread = new Thread(context.Dispose);
@@ -69,6 +71,8 @@ public sealed class AsyncOperationContextRaceTests
     [TestMethod]
     public void CancelとDisposeの並行実行がクラッシュしない()
     {
+        var testCancellationToken = this._testContext.CancellationToken;
+
         // StopProcessing (ワーカースレッド) の Cancel と、
         // メインスレッドの Dispose が並行しても破綻しないことを反復検証する。
         for (var i = 0; i < 5000; i++)
@@ -80,13 +84,15 @@ public sealed class AsyncOperationContextRaceTests
 
             using var barrier = new Barrier(2);
 
-            var worker = Task.Run(() =>
-            {
-                barrier.SignalAndWait();
-                context.Cancel();
-            });
+            var worker = Task.Run(
+                () =>
+                {
+                    barrier.SignalAndWait(testCancellationToken);
+                    context.Cancel();
+                },
+                testCancellationToken);
 
-            barrier.SignalAndWait();
+            barrier.SignalAndWait(testCancellationToken);
             context.Dispose();
 
             worker.GetAwaiter().GetResult();
@@ -96,6 +102,16 @@ public sealed class AsyncOperationContextRaceTests
     private sealed class ProbeCommand : Cmdlet
     {
     }
+
+    public AsyncOperationContextRaceTests(
+        TestContext testContext)
+    {
+        ArgumentNullException.ThrowIfNull(testContext);
+
+        this._testContext = testContext;
+    }
+
+    private readonly TestContext _testContext;
 }
 
 #endif

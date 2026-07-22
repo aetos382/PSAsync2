@@ -13,11 +13,13 @@ public sealed class AsyncMethodRunnerTests
     {
         var executed = false;
 
-        AsyncMethodRunner.RunAsyncMethod(async _ =>
-        {
-            executed = true;
-            await Task.CompletedTask;
-        });
+        AsyncMethodRunner.RunAsyncMethod(
+            async _ =>
+            {
+                executed = true;
+                await Task.CompletedTask;
+            },
+            this._testContext.CancellationToken);
 
         Assert.IsTrue(executed);
     }
@@ -28,18 +30,20 @@ public sealed class AsyncMethodRunnerTests
         var callerThreadId = Environment.CurrentManagedThreadId;
         var threadIds = new List<int>();
 
-        AsyncMethodRunner.RunAsyncMethod(async _ =>
-        {
-            threadIds.Add(Environment.CurrentManagedThreadId);
+        AsyncMethodRunner.RunAsyncMethod(
+            async cancellationToken =>
+            {
+                threadIds.Add(Environment.CurrentManagedThreadId);
 
-            // スレッドプールで完了する標準 Task を await しても、
-            // 継続はメインスレッド (呼び出し元) に戻ってくること。
-            await Task.Run(() => { });
-            threadIds.Add(Environment.CurrentManagedThreadId);
+                // スレッドプールで完了する標準 Task を await しても、
+                // 継続はメインスレッド (呼び出し元) に戻ってくること。
+                await Task.Run(() => { }, cancellationToken);
+                threadIds.Add(Environment.CurrentManagedThreadId);
 
-            await Task.Delay(10);
-            threadIds.Add(Environment.CurrentManagedThreadId);
-        });
+                await Task.Delay(10, cancellationToken);
+                threadIds.Add(Environment.CurrentManagedThreadId);
+            },
+            this._testContext.CancellationToken);
 
         foreach (var id in threadIds)
         {
@@ -52,11 +56,13 @@ public sealed class AsyncMethodRunnerTests
     {
         var ex = Assert.ThrowsExactly<InvalidOperationException>(() =>
         {
-            AsyncMethodRunner.RunAsyncMethod(async _ =>
-            {
-                await Task.Yield();
-                throw new InvalidOperationException("boom");
-            });
+            AsyncMethodRunner.RunAsyncMethod(
+                async _ =>
+                {
+                    await Task.Yield();
+                    throw new InvalidOperationException("boom");
+                },
+                this._testContext.CancellationToken);
         });
 
         Assert.AreEqual("boom", ex.Message);
@@ -67,16 +73,18 @@ public sealed class AsyncMethodRunnerTests
     {
         var log = new List<int>();
 
-        AsyncMethodRunner.RunAsyncMethod(async _ =>
-        {
-            log.Add(1);
-            await Task.Yield();
-            log.Add(2);
-            await Task.Delay(5);
-            log.Add(3);
-        });
+        AsyncMethodRunner.RunAsyncMethod(
+            async cancellationToken =>
+            {
+                log.Add(1);
+                await Task.Yield();
+                log.Add(2);
+                await Task.Delay(5, cancellationToken);
+                log.Add(3);
+            },
+            this._testContext.CancellationToken);
 
-        CollectionAssert.AreEqual(new[] { 1, 2, 3 }, log);
+        Assert.AreSequenceEqual([1, 2, 3], log);
     }
 
     [TestMethod]
@@ -85,20 +93,22 @@ public sealed class AsyncMethodRunnerTests
         var callerThreadId = Environment.CurrentManagedThreadId;
         var threadIds = new List<int>();
 
-        AsyncMethodRunner.RunAsyncMethod(async _ =>
-        {
-            threadIds.Add(Environment.CurrentManagedThreadId);
+        AsyncMethodRunner.RunAsyncMethod(
+            async cancellationToken =>
+            {
+                threadIds.Add(Environment.CurrentManagedThreadId);
 
-            // うっかり ConfigureAwait(false) を付けても、継続はメインスレッドに戻ること。
-            await Task.Run(() => { }).ConfigureAwait(false);
-            threadIds.Add(Environment.CurrentManagedThreadId);
+                // うっかり ConfigureAwait(false) を付けても、継続はメインスレッドに戻ること。
+                await Task.Run(() => { }, cancellationToken).ConfigureAwait(false);
+                threadIds.Add(Environment.CurrentManagedThreadId);
 
-            await Task.Delay(10).ConfigureAwait(false);
-            threadIds.Add(Environment.CurrentManagedThreadId);
+                await Task.Delay(10, cancellationToken).ConfigureAwait(false);
+                threadIds.Add(Environment.CurrentManagedThreadId);
 
-            await Task.Yield();
-            threadIds.Add(Environment.CurrentManagedThreadId);
-        });
+                await Task.Yield();
+                threadIds.Add(Environment.CurrentManagedThreadId);
+            },
+            this._testContext.CancellationToken);
 
         foreach (var id in threadIds)
         {
@@ -115,11 +125,11 @@ public sealed class AsyncMethodRunnerTests
         Assert.ThrowsExactly<TaskCanceledException>(() =>
         {
             AsyncMethodRunner.RunAsyncMethod(
-                async ct =>
+                async cancellationToken =>
                 {
                     cts.Cancel();
-                    // ct を尊重する Delay。キャンセル済みなので即座に例外へ。
-                    await Task.Delay(10_000, ct);
+                    // cancellationToken を尊重する Delay。キャンセル済みなので即座に例外へ。
+                    await Task.Delay(10_000, cancellationToken);
                     reached = true;
                 },
                 cts.Token);
@@ -131,16 +141,20 @@ public sealed class AsyncMethodRunnerTests
     [TestMethod]
     public void 別スレッドからのCancelで中断される()
     {
+        var testCancellationToken = this._testContext.CancellationToken;
+
         var reached = false;
 
         using var cts = new CancellationTokenSource();
 
         // StopProcessing を模し、別スレッドから少し遅れて Cancel する。
-        _ = Task.Run(async () =>
-        {
-            await Task.Delay(50, CancellationToken.None);
-            cts.Cancel();
-        });
+        _ = Task.Run(
+            async () =>
+            {
+                await Task.Delay(50, CancellationToken.None);
+                cts.Cancel();
+            },
+            testCancellationToken);
 
         Assert.Throws<OperationCanceledException>(() =>
         {
@@ -156,4 +170,14 @@ public sealed class AsyncMethodRunnerTests
 
         Assert.IsFalse(reached);
     }
+
+    public AsyncMethodRunnerTests(
+        TestContext testContext)
+    {
+        ArgumentNullException.ThrowIfNull(testContext);
+
+        this._testContext = testContext;
+    }
+
+    private readonly TestContext _testContext;
 }

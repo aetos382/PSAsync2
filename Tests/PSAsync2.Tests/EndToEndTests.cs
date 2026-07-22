@@ -46,7 +46,7 @@ public sealed class EndToEndTests
             .OfType<int>()
             .ToList();
 
-        Assert.IsTrue(threadIds.Count >= 4, $"出力が不足しています: {threadIds.Count} 件。");
+        Assert.IsGreaterThanOrEqualTo(4, threadIds.Count, $"出力が不足しています: {threadIds.Count} 件。");
 
         // 全ての出力 (各 await の後に WriteObject したスレッドID) が同一であること。
         var first = threadIds[0];
@@ -63,9 +63,9 @@ public sealed class EndToEndTests
 [Cmdlet(Verb, Noun)]
 public sealed class EndToEndProbeCommand : Cmdlet
 {
-    public const string Verb = "Test";
+    private const string Verb = "Test";
 
-    public const string Noun = "E2EProbe";
+    private const string Noun = "E2EProbe";
 
     /// <inheritdoc />
     protected override void ProcessRecord()

@@ -22,6 +22,8 @@ dotnet_analyzer_diagnostic.severity = warning
 
 dotnet_diagnostic.CS1591.severity = suggestion
 
+dotnet_diagnostic.CA1852.severity = suggestion
+
 dotnet_diagnostic.IDE0001.severity = suggestion
 dotnet_diagnostic.IDE0002.severity = none
 dotnet_diagnostic.IDE0003.severity = none
@@ -42,8 +44,6 @@ dotnet_diagnostic.IDE0161.severity = suggestion
 dotnet_diagnostic.IDE0270.severity = silent
 dotnet_diagnostic.IDE0290.severity = suggestion
 dotnet_diagnostic.IDE0305.severity = suggestion
-
-dotnet_diagnostic.CA1852.severity = suggestion
 
 dotnet_naming_symbols.types_and_namespaces.applicable_kinds = class, struct, enum, delegate, namespace
 

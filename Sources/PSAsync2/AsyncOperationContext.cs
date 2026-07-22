@@ -63,6 +63,14 @@ internal sealed class AsyncOperationContext :
     private bool _disposed;
 
     /// <summary>
+    /// 現在このコンテキストで実行中のポンプ。フェーズ (<c>ProcessRecord</c> など) 1 回ごとに
+    /// <see cref="AttachPump"/> で設定され、終了時に <see cref="DetachPump"/> で解除される。
+    /// ワーカースレッドは <see cref="PSTaskPump.Current"/> (ThreadStatic) を辿れないため、
+    /// ここからポンプを引いて <see cref="PSTaskPump.PostAsync"/> でメインスレッドへ処理を渡す。
+    /// </summary>
+    private PSTaskPump? _currentPump;
+
+    /// <summary>
     /// コンテキストを生成し、<paramref name="stopToken"/> を停止源として一度だけ吸収する。
     /// </summary>
     /// <remarks>
@@ -132,13 +140,59 @@ internal sealed class AsyncOperationContext :
     }
 
     /// <summary>
+    /// フェーズ 1 回分のポンプをこのコンテキストに結び付ける。ワーカースレッドから
+    /// <see cref="TryGetActivePump"/> でこのポンプを引けるようにするため、<c>RunCore</c> がポンプを
+    /// 設置した直後に呼ぶ。
+    /// </summary>
+    /// <param name="pump">結び付けるポンプ。</param>
+    public void AttachPump(
+        PSTaskPump pump)
+    {
+        lock (this._gate)
+        {
+            this._currentPump = pump;
+        }
+    }
+
+    /// <summary>
+    /// <see cref="AttachPump"/> で結び付けたポンプを解除する。<paramref name="pump"/> が現在結び付いている
+    /// ものと一致するときだけ解除し、次フェーズが既に別のポンプを結び付けていれば何もしない。
+    /// </summary>
+    /// <param name="pump">解除対象のポンプ。</param>
+    public void DetachPump(
+        PSTaskPump pump)
+    {
+        lock (this._gate)
+        {
+            if (this._currentPump == pump)
+            {
+                this._currentPump = null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 現在このコンテキストに結び付いているポンプを取得する。ワーカースレッドから
+    /// メインスレッドへ処理を渡す出力 API が使う。フェーズ外 (結び付いていない) なら <c>false</c>。
+    /// </summary>
+    public bool TryGetActivePump(
+        [MaybeNullWhen(false)] out PSTaskPump pump)
+    {
+        lock (this._gate)
+        {
+            pump = this._currentPump;
+            return pump is not null;
+        }
+    }
+
+    /// <summary>
     /// <paramref name="owner"/> に紐づくコンテキストが既にあれば取得する。無ければ生成しない。
     /// <c>StopProcessing</c> のように「まだ一度も実行していない実行主体を無駄に紐づけたくない」
     /// 用途で使う。
     /// </summary>
     public static bool TryGet(
         object owner,
-        [NotNullWhen(true)] out AsyncOperationContext? context)
+        [MaybeNullWhen(false)] out AsyncOperationContext context)
     {
         ArgumentNullException.ThrowIfNull(owner);
 

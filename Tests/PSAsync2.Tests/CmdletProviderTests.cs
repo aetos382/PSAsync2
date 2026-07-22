@@ -52,25 +52,30 @@ public sealed class CmdletProviderTests
     [TestMethod]
     public void StopAsyncMethodsで進行中の操作が中断される()
     {
+        var testCancellationToken = this._testContext.CancellationToken;
+
         var provider = new ProbeProvider();
         var reached = false;
 
         // Provider には PipelineStopToken が無いため、StopProcessing 相当を別スレッドから発火させる。
-        _ = Task.Run(async () =>
-        {
-            await Task.Delay(50, CancellationToken.None);
-            AsyncMethodRunner.StopAsyncMethods(provider);
-        });
+        _ = Task.Run(
+            async () =>
+            {
+                await Task.Delay(50, CancellationToken.None);
+                AsyncMethodRunner.StopAsyncMethods(provider);
+            },
+            testCancellationToken);
 
         Assert.Throws<OperationCanceledException>(() =>
         {
             AsyncMethodRunner.RunAsyncMethod(
                 provider,
-                async ct =>
+                async cancellationToken =>
                 {
-                    await Task.Delay(10_000, ct);
+                    await Task.Delay(10_000, cancellationToken);
                     reached = true;
-                });
+                },
+                testCancellationToken);
         });
 
         Assert.IsFalse(reached);
@@ -93,11 +98,12 @@ public sealed class CmdletProviderTests
 
         var result = AsyncMethodRunner.RunAsyncMethod(
             provider,
-            async ct =>
+            async cancellationToken =>
             {
-                await Task.Delay(10, ct);
+                await Task.Delay(10, cancellationToken);
                 return true;
-            });
+            },
+            this._testContext.CancellationToken);
 
         Assert.IsTrue(result);
     }
@@ -105,23 +111,28 @@ public sealed class CmdletProviderTests
     [TestMethod]
     public void 値を返すRunAsyncMethodでも進行中の操作が中断される()
     {
+        var testCancellationToken = this._testContext.CancellationToken;
+
         var provider = new ProbeProvider();
 
-        _ = Task.Run(async () =>
-        {
-            await Task.Delay(50, CancellationToken.None);
-            AsyncMethodRunner.StopAsyncMethods(provider);
-        });
+        _ = Task.Run(
+            async () =>
+            {
+                await Task.Delay(50, CancellationToken.None);
+                AsyncMethodRunner.StopAsyncMethods(provider);
+            },
+            testCancellationToken);
 
         Assert.Throws<OperationCanceledException>(() =>
         {
             AsyncMethodRunner.RunAsyncMethod(
                 provider,
-                async ct =>
+                async cancellationToken =>
                 {
-                    await Task.Delay(10_000, ct);
+                    await Task.Delay(10_000, cancellationToken);
                     return true;
-                });
+                },
+                testCancellationToken);
         });
     }
 
@@ -132,6 +143,16 @@ public sealed class CmdletProviderTests
     private sealed class ProbeCommand : System.Management.Automation.Cmdlet
     {
     }
+
+    public CmdletProviderTests(
+        TestContext testContext)
+    {
+        ArgumentNullException.ThrowIfNull(testContext);
+
+        this._testContext = testContext;
+    }
+
+    private readonly TestContext _testContext;
 }
 
 #endif
