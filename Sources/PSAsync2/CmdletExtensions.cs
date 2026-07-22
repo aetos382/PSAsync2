@@ -23,7 +23,7 @@ public static class CmdletExtensions
     /// </summary>
     /// <remarks>
     /// <para>
-    /// cmdlet 寿命の <see cref="PSTaskContext"/> が所有するトークンを返す。生の <c>PipelineStopToken</c> は
+    /// cmdlet 寿命の <see cref="AsyncOperationContext"/> が所有するトークンを返す。生の <c>PipelineStopToken</c> は
     /// エンジン停止しか反映せず <see cref="AsyncMethodRunner.StopAsyncMethods(Cmdlet)"/> 経由の停止を
     /// 取りこぼすため、あえて本体プロパティではなく統合トークンを返す。net10.0 では
     /// <see cref="AsyncMethodRunner"/> がエンジンの <c>PipelineStopToken</c> をこのトークンへ吸収するので、
@@ -37,6 +37,6 @@ public static class CmdletExtensions
     {
         ArgumentNullException.ThrowIfNull(cmdlet);
 
-        return PSTaskContext.GetOrCreate(cmdlet).Token;
+        return AsyncOperationContext.GetOrCreate(cmdlet).Token;
     }
 }

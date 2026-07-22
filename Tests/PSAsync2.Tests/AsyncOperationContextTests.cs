@@ -8,15 +8,15 @@ using System.Threading.Tasks;
 namespace PSAsync2.Tests;
 
 [TestClass]
-public sealed class PSTaskContextTests
+public sealed class AsyncOperationContextTests
 {
     [TestMethod]
     public void 同一cmdletには同じコンテキストが返る()
     {
         var cmdlet = new ProbeCommand();
 
-        var first = PSTaskContext.GetOrCreate(cmdlet);
-        var second = PSTaskContext.GetOrCreate(cmdlet);
+        var first = AsyncOperationContext.GetOrCreate(cmdlet);
+        var second = AsyncOperationContext.GetOrCreate(cmdlet);
 
         Assert.AreSame(first, second);
     }
@@ -24,8 +24,8 @@ public sealed class PSTaskContextTests
     [TestMethod]
     public void 別のcmdletには別のコンテキストが返る()
     {
-        var a = PSTaskContext.GetOrCreate(new ProbeCommand());
-        var b = PSTaskContext.GetOrCreate(new ProbeCommand());
+        var a = AsyncOperationContext.GetOrCreate(new ProbeCommand());
+        var b = AsyncOperationContext.GetOrCreate(new ProbeCommand());
 
         Assert.AreNotSame(a, b);
     }
@@ -35,7 +35,7 @@ public sealed class PSTaskContextTests
     {
         var cmdlet = new ProbeCommand();
 
-        Assert.IsFalse(PSTaskContext.TryGet(cmdlet, out var context));
+        Assert.IsFalse(AsyncOperationContext.TryGet(cmdlet, out var context));
         Assert.IsNull(context);
     }
 
@@ -44,9 +44,9 @@ public sealed class PSTaskContextTests
     {
         var cmdlet = new ProbeCommand();
 
-        var created = PSTaskContext.GetOrCreate(cmdlet);
+        var created = AsyncOperationContext.GetOrCreate(cmdlet);
 
-        Assert.IsTrue(PSTaskContext.TryGet(cmdlet, out var got));
+        Assert.IsTrue(AsyncOperationContext.TryGet(cmdlet, out var got));
         Assert.AreSame(created, got);
     }
 
@@ -58,7 +58,7 @@ public sealed class PSTaskContextTests
         // まず一度実行してコンテキストを生成させる (StopAsyncMethods は無ければ何もしない)。
         AsyncMethodRunner.RunAsyncMethod(cmdlet, async _ => await Task.CompletedTask);
 
-        Assert.IsTrue(PSTaskContext.TryGet(cmdlet, out var context));
+        Assert.IsTrue(AsyncOperationContext.TryGet(cmdlet, out var context));
         Assert.IsFalse(context.Token.IsCancellationRequested);
 
         AsyncMethodRunner.StopAsyncMethods(cmdlet);
@@ -74,7 +74,7 @@ public sealed class PSTaskContextTests
         // コンテキストが未生成でもクラッシュしないこと。
         AsyncMethodRunner.StopAsyncMethods(cmdlet);
 
-        Assert.IsFalse(PSTaskContext.TryGet(cmdlet, out _));
+        Assert.IsFalse(AsyncOperationContext.TryGet(cmdlet, out _));
     }
 
     [TestMethod]

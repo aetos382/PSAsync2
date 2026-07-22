@@ -4,7 +4,7 @@ PowerShell の cmdlet で `async`/`await` を自然に使えるようにする�
 本書は「なぜこの設計に至ったか」を、過去作 6 世代の教訓と対比しながら記録する。
 
 - 前半（[1](#1-背景と目標)〜[5](#5-キャンセルの現状)）は **実装済みの確定事項**。
-- 後半（[6](#6-過去作-6-世代の実装比較)〜[8](#8-これからの設計未実装)）は **過去作の分析と、これから決める設計**。
+- 後半（[6](#6-過去作-6-世代の実装比較)〜[8](#8-これからの設計)）は **過去作の分析と、これから決める設計**。
 
 ---
 
@@ -36,15 +36,17 @@ PSAsync2 はその集大成として次を狙う。
 ```
 ProcessRecord (メインスレッド, PowerShell が呼ぶ)
    │
-   └─ AsyncMethodRunner.RunAsyncMethod(method, ct)
+   └─ AsyncMethodRunner.RunAsyncMethod(this, method, userToken)
+         │  var context = AsyncOperationContext.GetOrCreate(this)  ← cmdlet 寿命のキャンセル源 (CWT[cmdlet])
+         │  using var linked = CreateLinkedTokenSource(context.Token, userToken)  ← 寿命トークンと外部トークンを結合
          │  using PSTaskPump.Install()      ← このスレッドを「ポンプスレッド」として登録 (ThreadStatic)
          │
-         ├─ var task = method(ct);          ← async PSTask メソッドを起動
-         │      └ コンパイラが AsyncPSTaskMethodBuilder を通す
+         ├─ var task = method(linked.Token); ← async PSTask メソッドを起動
+         │      └ コンパイラが PSTaskMethodBuilder を通す
          │           └ await のたびに継続(MoveNext)を PSTaskContinuation.Wrap で包み、
          │             awaiter に渡す。継続は「ポンプへ Post する」形になる。
          │
-         ├─ pump.Run(() => state.IsCompleted, ct)
+         ├─ pump.Run(() => state.IsCompleted, linked.Token)
          │      └ メインスレッドで BlockingCollection をブロッキング消費 = メッセージポンプ
          │        ワーカースレッドから Post された継続を、メインスレッド上で順に実行する。
          │
@@ -72,7 +74,7 @@ ProcessRecord (メインスレッド, PowerShell が呼ぶ)
   `ct` がシグナルされると `Take(ct)` が中断され、残キューを可能な限り捌いてから
   `OperationCanceledException` を送出する。
 
-### AsyncPSTaskMethodBuilder （[AsyncPSTaskMethodBuilder.cs](../Sources/PSAsync2/AsyncPSTaskMethodBuilder.cs)）
+### PSTaskMethodBuilder （[PSTaskMethodBuilder.cs](../Sources/PSAsync2/PSTaskMethodBuilder.cs)）
 
 `[AsyncMethodBuilder]` で `PSTask` に紐づくコンパイラ用ビルダー。
 `AwaitOnCompleted` / `AwaitUnsafeOnCompleted` が肝で、`MoveNext` を
@@ -93,13 +95,35 @@ ProcessRecord (メインスレッド, PowerShell が呼ぶ)
 
 ### AsyncMethodRunner （[AsyncMethodRunner.cs](../Sources/PSAsync2/AsyncMethodRunner.cs)）
 
-唯一のエントリポイント。`RunAsyncMethod(Func<CancellationToken, PSTask> method, CancellationToken = default)`。
-ポンプを Install し、`method` を起動し、未完了ならポンプを回し、最後に `GetResult()` で例外を再送出する。
+エントリポイント。公開入口は `RunAsyncMethod(Cmdlet cmdlet, Func<CancellationToken, PSTask> method, CancellationToken userToken = default)`。
+cmdlet 寿命のコンテキスト（[§5](#5-キャンセルの現状) / [§8.1](#81-cwt-ベースのコンテキスト層を導入する実装済み)）を取得し、その寿命トークンと `userToken` を結合したトークンで
+ポンプを Install → `method` を起動 → 未完了ならポンプを回す → 最後に `GetResult()` で例外を再送出する。
+`StopAsyncMethods(Cmdlet)` は古い環境の `StopProcessing` からキャンセルを発火させる連携点。
+生トークンを直接受ける `RunAsyncMethod(method, token)` は `internal`（cmdlet を持たないポンプ機構単体テスト用。[§5](#5-キャンセルの現状) の囲み参照）。
 
 > **設計上の注意**（過去のバグ）: 同期完了の判定は `state.IsCompleted` で行う。
 > `State` は必ずビルダー経由で生成され非 null になるため null チェックは不要。
 > また、完了済みでも `GetResult()` を必ず通すこと。キャンセルや例外で「同期的に完了」した
 > ケースで `GetResult()` を飛ばすと例外を握り潰してしまう（過去に混入し修正済み）。
+
+### AsyncOperationContext （[AsyncOperationContext.cs](../Sources/PSAsync2/AsyncOperationContext.cs)）
+
+cmdlet インスタンス寿命のコンテキスト。`ConditionalWeakTable<Cmdlet, AsyncOperationContext>` で cmdlet に外付けされ、
+cmdlet 寿命のキャンセル源（`CancellationTokenSource`）を保持する。`GetOrCreate(cmdlet)` で全スレッドから取得でき、
+`StopProcessing` がワーカースレッドから `Cancel()` を呼べる。PS 7.6+（net10.0）ではコンテキスト生成時に
+エンジン所有の `PipelineStopToken` を停止源として吸収する（詳細は [§5](#5-キャンセルの現状)）。
+
+### CmdletExtensions （[CmdletExtensions.cs](../Sources/PSAsync2/CmdletExtensions.cs)）
+
+`Cmdlet.GetCancellationToken()` 拡張メソッド。あらゆる停止源（PS 7.6+ の `PipelineStopToken` と `StopAsyncMethods`）が
+流れ込む cmdlet 寿命の統合トークンを返す。拡張プロパティ（C# 14 の `extension` 構文）は呼び出し側にも `LangVersion 14` を
+要求するため、あえて従来型の拡張メソッドにしてある。
+
+### AsyncCmdlet / AsyncPSCmdlet （[AsyncCmdlet.cs](../Sources/PSAsync2/AsyncCmdlet.cs) / [AsyncPSCmdlet.cs](../Sources/PSAsync2/AsyncPSCmdlet.cs)）
+
+`RunAsyncMethod(this, …)` の配線と古い環境の `StopProcessing` 連携を肩代わりする**オプションの**基底クラス（詳細は [§8.5](#85-実装の着手順案)）。
+利用者は `BeginProcessingAsync` / `ProcessRecordAsync` / `EndProcessingAsync`（`async PSTask`）をオーバーライドするだけでよい。
+利用は必須ではなく、静的 `RunAsyncMethod` を直接呼ぶ道（目標 6）はそのまま残る。
 
 ---
 
@@ -121,7 +145,7 @@ ProcessRecord (メインスレッド, PowerShell が呼ぶ)
 
 PowerShell は `StopProcessing` をワーカースレッドで呼び、その完了を待たずメインスレッドで
 `Dispose` を呼びうる。`CancellationTokenSource` は「Dispose を他操作と並行させない」契約のため、
-[PSTaskContext](../Sources/PSAsync2/PSTaskContext.cs) は `Cancel()` / `Dispose()` を
+[AsyncOperationContext](../Sources/PSAsync2/AsyncOperationContext.cs) は `Cancel()` / `Dispose()` を
 ロックで直列化し、`Dispose` は進行中の `Cancel`（= StopProcessing 本体）の完了を待つ。
 
 ---
@@ -136,9 +160,9 @@ StopProcessing 連携は利用者に「IDisposable 実装」も「StopProcessing
 | 1 | PS 7.6+（`PipelineStopToken` あり / net10.0） | `RunAsyncMethod(this, method)` だけ。ライブラリが `PipelineStopToken` をコンテキストへ自動吸収する。基底も IDisposable も StopProcessing も不要 | **実証済み**（[PipelineStopTokenTests](../Tests/PSAsync2.Tests/PipelineStopTokenTests.cs)） |
 | 2 | 任意の基底クラス | `AsyncCmdlet` / `AsyncPSCmdlet` をオプション提供 | **実装済み**（[AsyncCmdlet](../Sources/PSAsync2/AsyncCmdlet.cs) / [AsyncPSCmdlet](../Sources/PSAsync2/AsyncPSCmdlet.cs)） |
 | 3 | 古い環境で継承しない人 | Analyzer + CodeFix で StopProcessing 実装を支援 | 未実装 |
-| 4 | 古い環境で継承する人 | `StopProcessing` から `AsyncMethodRunner.StopAsyncMethods(this)` を呼ぶ | 実装済み（[PSTaskContext](../Sources/PSAsync2/PSTaskContext.cs)） |
+| 4 | 古い環境で継承する人 | `StopProcessing` から `AsyncMethodRunner.StopAsyncMethods(this)` を呼ぶ | 実装済み（[AsyncOperationContext](../Sources/PSAsync2/AsyncOperationContext.cs)） |
 
-**cmdlet 寿命のキャンセル源はライブラリが `PSTaskContext`（CWT[cmdlet]）として自動的に所有する。**
+**cmdlet 寿命のキャンセル源はライブラリが `AsyncOperationContext`（CWT[cmdlet]）として自動的に所有する。**
 `RunAsyncMethod(this, method, userToken)` は cmdlet をキーにコンテキストを取得（無ければ生成）し、
 その寿命トークンと `userToken` を `CreateLinkedTokenSource` で結合したトークンを `method` に渡す。
 `StopProcessing` から `StopAsyncMethods(this)` を呼べば、一度の `Cancel()` が進行中レコードと
@@ -147,25 +171,27 @@ per-call 寿命のトークンを誤って渡す余地もない（§5 の弱点�
 ファイナライザを持ち、CWT のキー（cmdlet）が GC されればエントリも消えるため、
 `Dispose` は必須ではなく IDisposable の実装は義務付けない。
 
-**PS 7.6+ ではエンジン所有の `PipelineStopToken` をコンテキストへ吸収する。** `RunAsyncMethod(this, …)` は
-net10.0 で `cmdlet.PipelineStopToken` を `PSTaskContext.LinkStopToken`（一度きり登録）でコンテキストの
-CTS に結び付ける。よって停止はコンテキストの**寿命トークン**（`Token`）に反映され、`StopProcessing` の
-オーバーライドも `PipelineStopToken` の明示的な受け渡しも不要になる（利用者コードは古い環境と同じ 1 行）。
-これはワーカースレッドが `PSTaskContext` を辿って `Token` を見る §8.4 の前提でもある。`LinkStopToken` は
-per-record の `CreateLinkedTokenSource` と違い停止トークン側に積むコールバックを cmdlet 寿命で 1 つに保ち、
-その登録は `Dispose` で解除する（`Dispose` はロック外で `CancellationTokenRegistration.Dispose` を呼び、
-進行中の停止コールバックとのデッドロックを避ける）。`userToken` は純粋な外部トークン（タイムアウト等）に戻った。
+**PS 7.6+ ではエンジン所有の `PipelineStopToken` をコンテキストへ吸収する。** net10.0 では
+`AsyncOperationContext` の生成時（`GetOrCreate` のファクトリ）に `cmdlet.PipelineStopToken` をコンストラクタで受け取り、
+その `Register` でコンテキストの CTS に結び付ける。`ConditionalWeakTable.GetValue` はキーごとにファクトリを
+高々一度しか呼ばないため、吸収も cmdlet 寿命で一度きりになる。よって停止はコンテキストの**寿命トークン**（`Token`）に
+反映され、`StopProcessing` のオーバーライドも `PipelineStopToken` の明示的な受け渡しも不要になる
+（利用者コードは古い環境と同じ 1 行）。これはワーカースレッドが `AsyncOperationContext` を辿って `Token` を見る
+§8.4 の前提でもある。停止トークン側に積むコールバックは cmdlet 寿命で 1 つに保たれ、その登録は `Dispose`（任意）で
+解除できる（`Dispose` はロック外で `CancellationTokenRegistration.Dispose` を呼び、進行中の停止コールバックとの
+デッドロックを避ける）。キャンセル不能なトークン（旧環境の `default` 含む）は登録しない。`userToken` は純粋な
+外部トークン（タイムアウト等）に戻った。
 
 > **生トークン版 `RunAsyncMethod(method, token)` は `internal`。**
 > 当初これを「手動で寿命管理する利用者向けの escape hatch」として公開していたが、生トークンを
 > 直接渡せること自体が §5 の per-call 誤用を招く。現実的な用途は cmdlet を持たないポンプ機構単体の
 > テストに限られるため公開 API から外した。かつて別クラスだった `CmdletCancellation`（Cancel/Dispose
-> 直列化ロジック）は独立させる価値が薄れたため `PSTaskContext` に畳み込み、クラスごと削除した。
+> 直列化ロジック）は独立させる価値が薄れたため `AsyncOperationContext` に畳み込み、クラスごと削除した。
 > `Cmdlet` を持たない実行主体（`CmdletProvider` 等）は、`StopProcessing` をオーバーライドできる
 > （`protected internal virtual` は別アセンブリの派生でも `protected` として override 可能）ので、
-> object キー化した CWT に載せて `StopAsyncMethods` を呼ぶ経路で対応できる（→ [§8.3](#83-基底クラス--source-generator-で生トークンを隠す)）。
+> object キー化した CWT に載せて `StopAsyncMethods` を呼ぶ経路で対応できる（→ [§8.3](#83-生トークンの内部化とcmdletprovider-対応object-キー化)）。
 
-### かつての弱点と、その解消（[§8.1](#81-cwt-ベースのコンテキスト層を導入する) を実装済み）
+### かつての弱点と、その解消（[§8.1](#81-cwt-ベースのコンテキスト層を導入する実装済み) を実装済み）
 
 生トークン版 `RunAsyncMethod(method, CancellationToken)` は、第 2 引数が生の
 `CancellationToken` で「cmdlet 寿命なのか per-call 寿命なのか」を **型として区別できない**。
@@ -173,9 +199,9 @@ per-record の `CreateLinkedTokenSource` と違い停止トークン側に積む
 レコードの隙間に来た `StopProcessing` を取りこぼす（Cancel すべき CTS がもう捨てられている
 ／まだ作られていない）。
 
-これは `RunAsyncMethod(this, method, userToken)` オーバーロードと `PSTaskContext`（CWT[cmdlet]）で
+これは `RunAsyncMethod(this, method, userToken)` オーバーロードと `AsyncOperationContext`（CWT[cmdlet]）で
 解消した。**寿命トークンの所有をライブラリに移した**ため、利用者は寿命を選ぶツマミに触れない。
-生トークン版は低レベルの escape hatch（§5 の層 5）に格下げされた。次章はこの実装の記録である。
+生トークン版は公開 API から外して `internal` に格下げした（[§8.3](#83-生トークンの内部化とcmdletprovider-対応object-キー化)）。次章はこの実装の記録である。
 
 ---
 
@@ -219,11 +245,11 @@ ThreadStatic ポンプ + カスタム `PSTask` ビルダーで継続を戻す。
 ## 7. 現状の到達点
 
 PSAsync2 は「継続を戻す機構」（ポンプ）で過去作を超え、かつて欠けていた
-**「キャンセル源を所有するコンテキスト層」も [§8.1](#81-cwt-ベースのコンテキスト層を導入する) で実装した**。
+**「キャンセル源を所有するコンテキスト層」も [§8.1](#81-cwt-ベースのコンテキスト層を導入する実装済み) で実装した**。
 これで過去作の到達点にも並んだ。
 
 - **実行機構（ポンプ）** = ThreadStatic、メインスレッドのみ、メソッド 1 回の寿命。✅ 新規性。
-- **キャンセル源** = `PSTaskContext`（CWT[cmdlet]）を **ライブラリが所有**。利用者はトークンを触らない。✅ 実装済み。
+- **キャンセル源** = `AsyncOperationContext`（CWT[cmdlet]）を **ライブラリが所有**。利用者はトークンを触らない。✅ 実装済み。
 
 過去作の教訓を一言でまとめると:
 
@@ -241,9 +267,9 @@ PSAsync2 は「継続を戻す機構」（ポンプ）で過去作を超え、�
 過去作の `AsyncMethodContext` に相当するものを、PSAsync2 の新規性（ThreadStatic ポンプ）を
 維持したまま導入する。**役割を 2 層に分ける**（Aerie の Context/Scope 分離が下敷き）:
 
-> **実装状況**: [PSTaskContext](../Sources/PSAsync2/PSTaskContext.cs)（CWT[cmdlet]）と
+> **実装状況**: [AsyncOperationContext](../Sources/PSAsync2/AsyncOperationContext.cs)（CWT[cmdlet]）と
 > [RunAsyncMethod(Cmdlet, …)](../Sources/PSAsync2/AsyncMethodRunner.cs) オーバーロード、
-> `StopAsyncMethods(this)` を実装済み（[PSTaskContextTests](../Tests/PSAsync2.Tests/PSTaskContextTests.cs)）。
+> `StopAsyncMethods(this)` を実装済み（[AsyncOperationContextTests](../Tests/PSAsync2.Tests/AsyncOperationContextTests.cs)）。
 > §8.2 のリンク結合も同オーバーロード内で完結している。§8.3〜8.5 の残りは未着手。
 
 - **ポンプ**（実行機構）— 現状どおり ThreadStatic、メインスレッドのみ、メソッド 1 回ごと。
@@ -267,7 +293,7 @@ PSAsync2 は「継続を戻す機構」（ポンプ）で過去作を超え、�
 
 現状 1 本に潰れている `CancellationToken` を、本来の 4 役割に分ける:
 
-1. **StopProcessing 由来の寿命トークン** — コンテキストが所有（新環境は `PipelineStopToken` を `LinkStopToken` で自前 CTS に吸収し、旧環境は `StopAsyncMethods`→`Cancel` で発火）。**実装済み**。
+1. **StopProcessing 由来の寿命トークン** — コンテキストが所有（新環境は `PipelineStopToken` をコンテキスト生成時にコンストラクタで受け取り自前 CTS に吸収し、旧環境は `StopAsyncMethods`→`Cancel` で発火）。**実装済み**。
 2. **利用者が `RunAsyncMethod` に渡す外部トークン** — タイムアウト等、任意。
 3. **`ProcessRecordAsync` の引数に現れるトークン** — 1 と 2 の `CreateLinkedTokenSource` 結合。
 4. **ポンプの `Take(ct)` を中断するトークン** — 3 と同じ（どちらの理由で止まってもメインスレッドを解放したい）。
@@ -341,7 +367,7 @@ Cmdlet の層 1 のような「無設定キャンセル連携」は使えず、P
 （並行 fan-out ＋ ストリーム出力は async cmdlet の花形）。
 
 これを今の設計に載せるには、**3 つの不足**を埋める必要がある。単独機能では作れず、
-[§8.1 の CWT コンテキスト層](#81-cwt-ベースのコンテキスト層を導入する)と不可分である点に注意。
+[§8.1 の CWT コンテキスト層](#81-cwt-ベースのコンテキスト層を導入する実装済み)と不可分である点に注意。
 
 1. **`Post` の完了を待てない。** 現在の [`PSTaskPump.Post`](../Sources/PSAsync2/PSTaskPump.cs) は
    `void` で「積みっぱなし」。`await WriteProgressAsync(...)` を成立させるには、
@@ -368,13 +394,13 @@ Cmdlet の層 1 のような「無設定キャンセル連携」は使えず、P
 ### 8.5 実装の着手順（案）
 
 1. ~~CWT ベースのコンテキスト型を新設し、`CmdletCancellation` の役割（cmdlet 寿命の CTS）を吸収する。~~
-   **完了**。`PSTaskContext` が CWT[cmdlet] で cmdlet 寿命の CTS を所有し、Cancel/Dispose の直列化
+   **完了**。`AsyncOperationContext` が CWT[cmdlet] で cmdlet 寿命の CTS を所有し、Cancel/Dispose の直列化
    (StopProcessing/Dispose レース対策) も内包する。旧 `CmdletCancellation` クラスは畳み込んで削除した。
 2. ~~`RunAsyncMethod` にリンク結合（8.2）を入れる。~~ **完了**。`RunAsyncMethod(Cmdlet, method, userToken)` が
    寿命トークンと `userToken` を `CreateLinkedTokenSource` で結合し、per-record で `using` 破棄する。
    なお `method.Target` 経由ではなく **`Cmdlet` を明示引数で受ける**形にしたため、static メソッドや
    キャプチャ無しラムダでキーを取り違える脆さ（§8.2 の注意）を構造的に回避している。
-   加えて net10.0 では `cmdlet.PipelineStopToken` を `PSTaskContext.LinkStopToken` でコンテキストの CTS に
+   加えて net10.0 では `cmdlet.PipelineStopToken` を `AsyncOperationContext` の生成時にコンストラクタで受け取り CTS に
    **吸収**するようにした（§8.2-1）。停止が寿命トークン `Token` に反映されるので、利用者は `PipelineStopToken` を
    明示的に渡さず `RunAsyncMethod(this, method)` の 1 行で済み、§8.4 のワーカー直出力の前提も満たす。
 3. ~~基底クラス（8.3）で `RunAsyncMethod(this, …)` の `this` 受け渡しを隠蔽し、生トークン版を封じる。~~

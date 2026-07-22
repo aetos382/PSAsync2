@@ -6,17 +6,15 @@ namespace PSAsync2;
 #pragma warning disable CA1815, CA1822
 
 // ReSharper disable UnusedMember.Global
-public readonly struct AsyncPSTaskMethodBuilder<T>
+public readonly struct PSTaskMethodBuilder
 {
-#pragma warning disable CA1000
-    public static AsyncPSTaskMethodBuilder<T> Create()
+    public static PSTaskMethodBuilder Create()
     {
         return new()
         {
-            Task = new PSTask<T>(new PSTaskState<T>())
+            Task = new PSTask(new PSTaskState<VoidResult>())
         };
     }
-#pragma warning restore
 
     public void Start<TStateMachine>(ref TStateMachine stateMachine)
         where TStateMachine : IAsyncStateMachine
@@ -31,12 +29,11 @@ public readonly struct AsyncPSTaskMethodBuilder<T>
         ArgumentNullException.ThrowIfNull(stateMachine);
     }
 
-    // ReSharper disable once MemberCanBePrivate.Global
-    public PSTask<T> Task { get; private init; }
+    public PSTask Task { get; private init; }
 
-    public void SetResult(T result)
+    public void SetResult()
     {
-        this.Task.SetResult(result);
+        this.Task.SetCompleted();
     }
 
     public void SetException(Exception ex)

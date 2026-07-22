@@ -8,17 +8,17 @@ using System.Threading.Tasks;
 namespace PSAsync2.Tests;
 
 /// <summary>
-/// <see cref="PSTaskContext"/> の Cancel / Dispose 直列化 (StopProcessing / Dispose レース対策) を検証する。
+/// <see cref="AsyncOperationContext"/> の Cancel / Dispose 直列化 (StopProcessing / Dispose レース対策) を検証する。
 /// PowerShell は StopProcessing をワーカースレッドで呼び、その完了を待たず Dispose を呼びうるため、
 /// <see cref="CancellationTokenSource"/> の「Dispose を他操作と並行させない」契約を満たす必要がある。
 /// </summary>
 [TestClass]
-public sealed class PSTaskContextRaceTests
+public sealed class AsyncOperationContextRaceTests
 {
     [TestMethod]
     public void Dispose後のCancelは安全に無視される()
     {
-        var context = PSTaskContext.GetOrCreate(new ProbeCommand());
+        var context = AsyncOperationContext.GetOrCreate(new ProbeCommand());
 
         context.Dispose();
 
@@ -29,7 +29,7 @@ public sealed class PSTaskContextRaceTests
     [TestMethod]
     public void Cancel実行中のDisposeはCancel完了を待つ()
     {
-        var context = PSTaskContext.GetOrCreate(new ProbeCommand());
+        var context = AsyncOperationContext.GetOrCreate(new ProbeCommand());
 
         using var callbackEntered = new ManualResetEventSlim();
         using var allowCallbackToFinish = new ManualResetEventSlim();
@@ -73,7 +73,7 @@ public sealed class PSTaskContextRaceTests
         // メインスレッドの Dispose が並行しても破綻しないことを反復検証する。
         for (var i = 0; i < 5000; i++)
         {
-            var context = PSTaskContext.GetOrCreate(new ProbeCommand());
+            var context = AsyncOperationContext.GetOrCreate(new ProbeCommand());
 
             // Take(ct) と同様に WaitHandle を確保させ、Cancel/Dispose のレースを起こしやすくする。
             _ = context.Token.WaitHandle;

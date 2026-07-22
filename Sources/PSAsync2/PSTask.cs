@@ -5,7 +5,7 @@ namespace PSAsync2;
 
 #pragma warning disable CA1815
 
-[AsyncMethodBuilder(typeof(AsyncPSTaskMethodBuilder))]
+[AsyncMethodBuilder(typeof(PSTaskMethodBuilder))]
 public readonly struct PSTask
 {
     // 完了済みの状態は不変 (IsCompleted は true 固定、継続は保持しない) なので、単一インスタンスを

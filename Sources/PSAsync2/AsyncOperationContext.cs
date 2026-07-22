@@ -45,10 +45,10 @@ namespace PSAsync2;
 /// <see cref="Cancel"/> の完了を待ってから破棄する。
 /// </para>
 /// </remarks>
-internal sealed class PSTaskContext :
+internal sealed class AsyncOperationContext :
     IDisposable
 {
-    private static readonly ConditionalWeakTable<Cmdlet, PSTaskContext> Table = new();
+    private static readonly ConditionalWeakTable<Cmdlet, AsyncOperationContext> Table = new();
 
     private readonly CancellationTokenSource _cts = new();
     private readonly Lock _gate = new();
@@ -67,7 +67,7 @@ internal sealed class PSTaskContext :
     /// <see cref="_cts"/> / <see cref="_gate"/> はフィールド初期化子で先に初期化済みのため安全。
     /// </remarks>
     /// <param name="stopToken">cmdlet 寿命の停止トークン。</param>
-    private PSTaskContext(
+    private AsyncOperationContext(
         CancellationToken stopToken = default)
     {
         if (stopToken.CanBeCanceled)
@@ -87,7 +87,7 @@ internal sealed class PSTaskContext :
     /// <paramref name="cmdlet"/> に紐づくコンテキストを取得する。存在しなければ生成して紐づける。
     /// 任意のスレッドから安全に呼び出せる。
     /// </summary>
-    public static PSTaskContext GetOrCreate(
+    public static AsyncOperationContext GetOrCreate(
         Cmdlet cmdlet)
     {
         ArgumentNullException.ThrowIfNull(cmdlet);
@@ -106,15 +106,15 @@ internal sealed class PSTaskContext :
     /// 古い環境には <c>PipelineStopToken</c> が無いため <c>default</c> を渡し、停止は <c>StopProcessing</c> →
     /// <see cref="AsyncMethodRunner.StopAsyncMethods(Cmdlet)"/> → <see cref="Cancel"/> が担う。
     /// </remarks>
-    private static PSTaskContext Create(
+    private static AsyncOperationContext Create(
         Cmdlet cmdlet)
     {
 #if NET
         // PS 7.6+ ではエンジン所有の PipelineStopToken を停止源として吸収する。
-        return new PSTaskContext(cmdlet.PipelineStopToken);
+        return new AsyncOperationContext(cmdlet.PipelineStopToken);
 #else
         // 古い環境には PipelineStopToken が無い。停止は StopProcessing → StopAsyncMethods → Cancel が担う。
-        return new PSTaskContext();
+        return new AsyncOperationContext();
 #endif
     }
 
@@ -125,7 +125,7 @@ internal sealed class PSTaskContext :
     /// </summary>
     public static bool TryGet(
         Cmdlet cmdlet,
-        [NotNullWhen(true)] out PSTaskContext? context)
+        [NotNullWhen(true)] out AsyncOperationContext? context)
     {
         ArgumentNullException.ThrowIfNull(cmdlet);
 

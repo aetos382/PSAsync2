@@ -5,7 +5,7 @@ namespace PSAsync2;
 
 #pragma warning disable CA1815
 
-[AsyncMethodBuilder(typeof(AsyncPSTaskMethodBuilder<>))]
+[AsyncMethodBuilder(typeof(PSTaskMethodBuilder<>))]
 public readonly struct PSTask<T>
 {
     internal PSTask(

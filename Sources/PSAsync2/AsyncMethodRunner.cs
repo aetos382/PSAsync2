@@ -47,7 +47,7 @@ public static class AsyncMethodRunner
 
         // PS 7.6+ ではエンジン所有の PipelineStopToken を、コンテキスト生成時 (GetOrCreate) に
         // cmdlet 寿命のキャンセル源へ吸収済み。よってここでは寿命トークン (context.Token) を辿るだけでよい。
-        var context = PSTaskContext.GetOrCreate(cmdlet);
+        var context = AsyncOperationContext.GetOrCreate(cmdlet);
 
         // 寿命トークン (StopProcessing / PipelineStopToken 由来) と利用者トークンを結合する。
         // リンク CTS は寿命トークン側にコールバックを登録するため、レコードごとに Dispose して
@@ -65,7 +65,7 @@ public static class AsyncMethodRunner
     /// 生トークンを直接受け取る低レベルの入口で、キャンセル源の寿命管理を呼び出し側に委ねる。
     /// cmdlet を持たないポンプ機構単体のテスト用であり、公開 API には晒さない。通常の利用では
     /// <see cref="RunAsyncMethod(Cmdlet, Func{CancellationToken, PSTask}, CancellationToken)"/>
-    /// が cmdlet 寿命のコンテキスト (<see cref="PSTaskContext"/>) を所有する。
+    /// が cmdlet 寿命のコンテキスト (<see cref="AsyncOperationContext"/>) を所有する。
     /// </remarks>
     /// <param name="method">起動する非同期メソッド。</param>
     /// <param name="cancellationToken">
@@ -95,7 +95,7 @@ public static class AsyncMethodRunner
     {
         ArgumentNullException.ThrowIfNull(cmdlet);
 
-        if (PSTaskContext.TryGet(cmdlet, out var context))
+        if (AsyncOperationContext.TryGet(cmdlet, out var context))
         {
             context.Cancel();
         }
