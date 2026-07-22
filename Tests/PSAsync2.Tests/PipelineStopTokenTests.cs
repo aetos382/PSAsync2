@@ -14,6 +14,10 @@ namespace PSAsync2.Tests;
 /// (= IDisposable も基底クラスも無しで) キャンセル連携できることを検証する。
 /// </summary>
 [TestClass]
+// 実 Runspace を BeginInvoke でワーカースレッド上に回し、Stop() 後のキャンセル継続
+// (Task.Delay の OCE → Canceled.Set) がスレッドプールに依存する。他の E2E と並行実行
+// されるとプールが飽和し 5 秒 Wait を踏み抜くため、並列バッチから隔離する。
+[DoNotParallelize]
 public sealed class PipelineStopTokenTests
 {
     [TestMethod]
