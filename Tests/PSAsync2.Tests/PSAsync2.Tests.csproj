@@ -19,4 +19,12 @@
     <PackageReference Include="System.Management.Automation" />
   </ItemGroup>
 
+  <!-- 新 RunAsyncMethod(Cmdlet, ...) オーバーロードの解決に Cmdlet 型のメタデータが要る。
+       net481 では参照アセンブリのみ (ランタイムは除外) を参照する。 -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net481'">
+    <PackageReference Include="Microsoft.PowerShell.5.1.ReferenceAssemblies">
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
 </Project>

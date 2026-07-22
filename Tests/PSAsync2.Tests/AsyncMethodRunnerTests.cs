@@ -133,13 +133,13 @@ public sealed class AsyncMethodRunnerTests
     {
         var reached = false;
 
-        using var cancellation = new CmdletCancellation();
+        using var cts = new CancellationTokenSource();
 
         // StopProcessing を模し、別スレッドから少し遅れて Cancel する。
         _ = Task.Run(async () =>
         {
             await Task.Delay(50, CancellationToken.None);
-            cancellation.Cancel();
+            cts.Cancel();
         });
 
         Assert.Throws<OperationCanceledException>(() =>
@@ -151,7 +151,7 @@ public sealed class AsyncMethodRunnerTests
                     await Task.Delay(10_000, CancellationToken.None);
                     reached = true;
                 },
-                cancellation.Token);
+                cts.Token);
         });
 
         Assert.IsFalse(reached);

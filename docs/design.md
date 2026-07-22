@@ -1,0 +1,415 @@
+# PSAsync2 設計文書
+
+PowerShell の cmdlet で `async`/`await` を自然に使えるようにするライブラリ。
+本書は「なぜこの設計に至ったか」を、過去作 6 世代の教訓と対比しながら記録する。
+
+- 前半（[1](#1-背景と目標)〜[5](#5-キャンセルの現状)）は **実装済みの確定事項**。
+- 後半（[6](#6-過去作-6-世代の実装比較)〜[8](#8-これからの設計未実装)）は **過去作の分析と、これから決める設計**。
+
+---
+
+## 1. 背景と目標
+
+PowerShell の `Cmdlet` は `BeginProcessing` / `ProcessRecord` / `EndProcessing` という
+同期メソッドで駆動される。ここで `async`/`await` を使いたいが、素朴に `.Wait()` /
+`.Result` でブロックすると次の問題が起きる:
+
+- `WriteObject` などの出力 API は **`ProcessRecord` を呼んだスレッド**からしか安全に呼べない。
+  `await` の継続がスレッドプールに逃げると、そこからの `WriteObject` は壊れる。
+- `SynchronizationContext` をグローバルに差し替えると、cmdlet 内で呼ぶ他の
+  ライブラリの挙動まで巻き込む副作用がある。
+
+作者はこの課題に対し過去 6 回ライブラリを書いており（[§6](#6-過去作-6-世代の実装比較)）、
+PSAsync2 はその集大成として次を狙う。
+
+1. **`SynchronizationContext` をグローバル差し替えせずに継続をメインスレッドで動かす** — 最重要。
+2. **`Write*` の元スレッド保証** — 1 の帰結として `WriteObject` 等が常に `ProcessRecord` スレッドで走る。
+3. **カスタム `PSTask` 型で `await` を制約** — 標準 `Task` ではなく `PSTask` を await 単位にする。
+4. **ボイラープレートの自動生成** — Source Generator で `ProcessRecord`→`RunAsyncMethod` 配線を自動化（未実装）。
+5. **キャンセル / StopProcessing 連携** — `CancellationToken` の伝播。
+6. **独自基底クラスの継承を強いない** — `AsyncCmdlet` のような基底を必須にしない。`RunAsyncMethod` は静的メソッド。
+
+---
+
+## 2. 全体像
+
+```
+ProcessRecord (メインスレッド, PowerShell が呼ぶ)
+   │
+   └─ AsyncMethodRunner.RunAsyncMethod(method, ct)
+         │  using PSTaskPump.Install()      ← このスレッドを「ポンプスレッド」として登録 (ThreadStatic)
+         │
+         ├─ var task = method(ct);          ← async PSTask メソッドを起動
+         │      └ コンパイラが AsyncPSTaskMethodBuilder を通す
+         │           └ await のたびに継続(MoveNext)を PSTaskContinuation.Wrap で包み、
+         │             awaiter に渡す。継続は「ポンプへ Post する」形になる。
+         │
+         ├─ pump.Run(() => state.IsCompleted, ct)
+         │      └ メインスレッドで BlockingCollection をブロッキング消費 = メッセージポンプ
+         │        ワーカースレッドから Post された継続を、メインスレッド上で順に実行する。
+         │
+         └─ task.GetAwaiter().GetResult()   ← 例外を呼び出し元スレッドへ再送出
+```
+
+要点は **「継続をメインスレッドに戻す仕組み」と「継続を実行するスレッド」を分けた**こと。
+過去作は前者を `SynchronizationContext` に担わせていたが、PSAsync2 はビルダー側
+（`PSTaskContinuation.Wrap`）で「継続をポンプへ Post する」ことで実現し、
+`SynchronizationContext` を一切差し替えない。
+
+---
+
+## 3. コアの構成要素
+
+### PSTaskPump （[PSTaskPump.cs](../Sources/PSAsync2/PSTaskPump.cs)）
+
+メインスレッド上で継続を実行するメッセージポンプ。
+
+- `[field: ThreadStatic] Current` — 現在のスレッドで実行中のポンプ。await の継続はここへ積まれる。
+- `Install()` — 現在のスレッドをポンプスレッドとして登録。ネスト実行は例外で拒否。
+- `Post(Action)` — 継続をキュー（`BlockingCollection<Action>`）へ積む。**任意のスレッドから安全**。
+  破棄後に遅れて届いた継続は握り潰す（キャンセル後のバックグラウンド処理対策）。
+- `Run(isCompleted, ct)` — `isCompleted()` が真になるまでキューを消費し続ける。
+  `ct` がシグナルされると `Take(ct)` が中断され、残キューを可能な限り捌いてから
+  `OperationCanceledException` を送出する。
+
+### AsyncPSTaskMethodBuilder （[AsyncPSTaskMethodBuilder.cs](../Sources/PSAsync2/AsyncPSTaskMethodBuilder.cs)）
+
+`[AsyncMethodBuilder]` で `PSTask` に紐づくコンパイラ用ビルダー。
+`AwaitOnCompleted` / `AwaitUnsafeOnCompleted` が肝で、`MoveNext` を
+`PSTaskContinuation.Wrap(PSTaskPump.Current, moveNext)` で包んで awaiter に渡す。
+これにより、標準 `Task` をスレッドプールで待っても継続はメインスレッドに戻る。
+
+### PSTaskContinuation （[PSTaskContinuation.cs](../Sources/PSAsync2/PSTaskContinuation.cs)）
+
+継続を「① await 時点の `ExecutionContext` の下で」「② ポンプへ Post する」形に包む。
+① は `AsyncLocal` の流れと分離を標準ビルダー同様に保証するため。継続は常に単一の
+ポンプスレッドで走るので、EC をキャプチャ・復元しないと値がスレッドに残留してしまう。
+
+### PSTask / PSTaskState / PSTaskAwaiter
+
+- **PSTask** （[PSTask.cs](../Sources/PSAsync2/PSTask.cs)） — `readonly struct`。内部に `PSTaskState<VoidResult>` 参照を持つ。値を返す `PSTask<T>` も対で存在。
+- **PSTaskState\<T\>** （[PSTaskState.cs](../Sources/PSAsync2/PSTaskState.cs)） — task / awaiter / builder が共有する完了状態。継続を保持し完了時に発火。例外は `ExceptionDispatchInfo` でスタックトレースを保ったまま再送出。void 版は `VoidResult` を `T` に据えてジェネリック実装を共有する。
+- **PSTaskAwaiter** （[PSTaskAwaiter.cs](../Sources/PSAsync2/PSTaskAwaiter.cs)） — `ICriticalNotifyCompletion` 実装。`OnCompleted` を state に委譲。
+
+### AsyncMethodRunner （[AsyncMethodRunner.cs](../Sources/PSAsync2/AsyncMethodRunner.cs)）
+
+唯一のエントリポイント。`RunAsyncMethod(Func<CancellationToken, PSTask> method, CancellationToken = default)`。
+ポンプを Install し、`method` を起動し、未完了ならポンプを回し、最後に `GetResult()` で例外を再送出する。
+
+> **設計上の注意**（過去のバグ）: 同期完了の判定は `state.IsCompleted` で行う。
+> `State` は必ずビルダー経由で生成され非 null になるため null チェックは不要。
+> また、完了済みでも `GetResult()` を必ず通すこと。キャンセルや例外で「同期的に完了」した
+> ケースで `GetResult()` を飛ばすと例外を握り潰してしまう（過去に混入し修正済み）。
+
+---
+
+## 4. 際立った設計特性
+
+### ConfigureAwait(false) 耐性
+
+継続をメインスレッドへ戻すのは awaiter の context キャプチャ**ではなく**、ビルダー側で
+`MoveNext` を `pump.Post` にラップしていることによる。したがってユーザーが
+`ConfigureAwait(false)` を付けても継続はメインスレッドに戻る。
+`SynchronizationContext` 方式に対する明確な優位点で、E2E・ユニットの両方で実証済み。
+
+### 行儀の悪いコードからのメインスレッド解放
+
+ポンプの `Take(ct)` がキャンセルで中断されるため、`CancellationToken` を無視して
+待ち続けるユーザーコードでも、メインスレッドは解放できる。
+
+### StopProcessing / Dispose レース対策
+
+PowerShell は `StopProcessing` をワーカースレッドで呼び、その完了を待たずメインスレッドで
+`Dispose` を呼びうる。`CancellationTokenSource` は「Dispose を他操作と並行させない」契約のため、
+[PSTaskContext](../Sources/PSAsync2/PSTaskContext.cs) は `Cancel()` / `Dispose()` を
+ロックで直列化し、`Dispose` は進行中の `Cancel`（= StopProcessing 本体）の完了を待つ。
+
+---
+
+## 5. キャンセルの現状
+
+StopProcessing 連携は利用者に「IDisposable 実装」も「StopProcessing オーバーライド」も
+なるべく義務付けない方針で、環境ごとに 4 層で対応する。
+
+| 層 | 対象 | 方法 | 状態 |
+|---|---|---|---|
+| 1 | PS 7.6+（`PipelineStopToken` あり / net10.0） | `RunAsyncMethod(this, method, this.PipelineStopToken)` だけ。基底も IDisposable も StopProcessing も不要 | **実証済み**（[PipelineStopTokenTests](../Tests/PSAsync2.Tests/PipelineStopTokenTests.cs)） |
+| 2 | 任意の基底クラス | `AsyncCmdlet` / `AsyncPSCmdlet` をオプション提供 | 未実装 |
+| 3 | 古い環境で継承しない人 | Analyzer + CodeFix で StopProcessing 実装を支援 | 未実装 |
+| 4 | 古い環境で継承する人 | `StopProcessing` から `AsyncMethodRunner.StopAsyncMethods(this)` を呼ぶ | 実装済み（[PSTaskContext](../Sources/PSAsync2/PSTaskContext.cs)） |
+
+**cmdlet 寿命のキャンセル源はライブラリが `PSTaskContext`（CWT[cmdlet]）として自動的に所有する。**
+`RunAsyncMethod(this, method, userToken)` は cmdlet をキーにコンテキストを取得（無ければ生成）し、
+その寿命トークンと `userToken` を `CreateLinkedTokenSource` で結合したトークンを `method` に渡す。
+`StopProcessing` から `StopAsyncMethods(this)` を呼べば、一度の `Cancel()` が進行中レコードと
+以降の全レコードに波及する。利用者は寿命トークンを自分で作って持ち回る必要がなく、
+per-call 寿命のトークンを誤って渡す余地もない（§5 の弱点の解消）。`CancellationTokenSource` は
+ファイナライザを持ち、CWT のキー（cmdlet）が GC されればエントリも消えるため、
+`Dispose` は必須ではなく IDisposable の実装は義務付けない。
+
+> **生トークン版 `RunAsyncMethod(method, token)` は `internal`。**
+> 当初これを「手動で寿命管理する利用者向けの escape hatch」として公開していたが、生トークンを
+> 直接渡せること自体が §5 の per-call 誤用を招く。現実的な用途は cmdlet を持たないポンプ機構単体の
+> テストに限られるため公開 API から外した。かつて別クラスだった `CmdletCancellation`（Cancel/Dispose
+> 直列化ロジック）は独立させる価値が薄れたため `PSTaskContext` に畳み込み、クラスごと削除した。
+> `Cmdlet` を持たない実行主体（`CmdletProvider` 等）は、`StopProcessing` をオーバーライドできる
+> （`protected internal virtual` は別アセンブリの派生でも `protected` として override 可能）ので、
+> object キー化した CWT に載せて `StopAsyncMethods` を呼ぶ経路で対応できる（→ [§8.3](#83-基底クラス--source-generator-で生トークンを隠す)）。
+
+### かつての弱点と、その解消（[§8.1](#81-cwt-ベースのコンテキスト層を導入する) を実装済み）
+
+生トークン版 `RunAsyncMethod(method, CancellationToken)` は、第 2 引数が生の
+`CancellationToken` で「cmdlet 寿命なのか per-call 寿命なのか」を **型として区別できない**。
+利用者が `ProcessRecord` 内で `new CancellationTokenSource().Token` を渡すと、レコードと
+レコードの隙間に来た `StopProcessing` を取りこぼす（Cancel すべき CTS がもう捨てられている
+／まだ作られていない）。
+
+これは `RunAsyncMethod(this, method, userToken)` オーバーロードと `PSTaskContext`（CWT[cmdlet]）で
+解消した。**寿命トークンの所有をライブラリに移した**ため、利用者は寿命を選ぶツマミに触れない。
+生トークン版は低レベルの escape hatch（§5 の層 5）に格下げされた。次章はこの実装の記録である。
+
+---
+
+## 6. 過去作 6 世代の実装比較
+
+作者が過去に書いた 6 つの実装を調査した（→ メモ `psasync2-prior-works`）。
+全作に共通する骨格は **「パイプライン実行中だけ生きるコンテキスト型に CTS とキューを持たせ、
+そのコンテキストを cmdlet インスタンスに紐づける」**である。
+
+| 作 | コンテキスト型 | 紐づけ | CTS 所有 | StopProcessing→Cancel | ユーザートークン結合 | 継続戻し | 利用方式 |
+|---|---|---|---|---|---|---|---|
+| PSAsync | `AsyncCmdletContext` | static Dictionary | Context | 拡張が `TryGetContext`→Cancel | `CreateLinkedTokenSource` | 独自 SyncContext + ポンプ | 基底 + `IAsyncCmdlet`(DIM) |
+| Aerie.PowerShell.Async | `AsyncCmdletContext`(cmdlet寿命)＋`AsyncCmdletScope`(メソッド1回) の **2層** | **ConditionalWeakTable** | Context | StopProcessing→拡張→Cancel | 別トークンを渡した時だけ Link | 独自 SyncContext + ポンプ | 基底 + IF + 拡張 |
+| PowerShellAsync | `AsyncMethodContext` | **ConditionalWeakTable** | Context（プール） | StopProcessing→`CancelPipeline`→Cancel | `UnsafeRegister` で手動 | 独自 SyncContext + ポンプ | 基底クラス |
+| PowerShell.Async | `AsyncMethodContext` | **ConditionalWeakTable** | — 未実装(WIP) | 未実装 | — | 独自 SyncContext + ポンプ | **`[AsyncCmdlet]` 属性 + Source Generator** |
+| PowerShell.StorageDevice/PSAsync | `AsyncMethodContext`（`object` 汎用・Provider 共用） | static ConcurrentDictionary | Context | **Analyzer が `CancelAsyncOperations()` 手書きを強制** | `CreateLinkedTokenSource` | 独自ポンプ（SyncContext なし） | 基底 + 拡張 |
+| PSNuGet/PSAsync | `AsyncCmdletContext<TCmdlet>` | static Dictionary | Context | 拡張 `CancelAsyncOperation`→Cancel | 結合せず二重ガード | カスタム SyncContext + ポンプ | 拡張メソッドのみ |
+
+### ここから読み取れる 3 つの進化
+
+1. **紐づけ方式は `static Dictionary` → `ConcurrentDictionary` → `ConditionalWeakTable` と進化した。**
+   static Dictionary は `Dispose` 漏れがそのままリークになる。後発作は CWT の
+   **弱参照キー**でこれを解消した。→ 現代的な最終解は **CWT**。
+
+2. **ユーザートークンの結合は揺れている。** `CreateLinkedTokenSource` 派（PSAsync/Aerie/StorageDevice）が
+   多数だが、手動 Register 派・二重ガード派もある。結合すべきという方向は一貫。
+
+3. **利用方式は「基底クラス」から「属性 + Source Generator」へ向かっていた。**
+   PowerShell.Async は基底クラスを捨て `[AsyncCmdlet]` 属性 + generator に移行しかけていた
+   （未完）。PSAsync2 の目標 4・6 はこの延長線上にある。
+
+### PSAsync2 が 6 作すべてと違う唯一の点
+
+過去 6 作は **例外なく独自 `SynchronizationContext` + `BlockingCollection` ポンプ**で
+継続を戻している。PSAsync2 だけが `SynchronizationContext` を差し替えず、
+ThreadStatic ポンプ + カスタム `PSTask` ビルダーで継続を戻す。これが唯一の新規性であり、
+`ConfigureAwait(false)` 耐性（[§4](#4-際立った設計特性)）はこの方式の直接の果実である。
+
+---
+
+## 7. 現状の到達点
+
+PSAsync2 は「継続を戻す機構」（ポンプ）で過去作を超え、かつて欠けていた
+**「キャンセル源を所有するコンテキスト層」も [§8.1](#81-cwt-ベースのコンテキスト層を導入する) で実装した**。
+これで過去作の到達点にも並んだ。
+
+- **実行機構（ポンプ）** = ThreadStatic、メインスレッドのみ、メソッド 1 回の寿命。✅ 新規性。
+- **キャンセル源** = `PSTaskContext`（CWT[cmdlet]）を **ライブラリが所有**。利用者はトークンを触らない。✅ 実装済み。
+
+過去作の教訓を一言でまとめると:
+
+> **コンテキストを CWT で cmdlet に紐づけ、そこに CTS を持たせ、StopProcessing から辿って
+> Cancel し、レコード実行時にユーザートークンと `CreateLinkedTokenSource` で結合する。**
+
+この教訓を PSAsync2 の新規性（ThreadStatic ポンプ）を維持したまま取り込んだのが次章である。
+
+---
+
+## 8. これからの設計
+
+### 8.1 CWT ベースのコンテキスト層を導入する（**実装済み**）
+
+過去作の `AsyncMethodContext` に相当するものを、PSAsync2 の新規性（ThreadStatic ポンプ）を
+維持したまま導入する。**役割を 2 層に分ける**（Aerie の Context/Scope 分離が下敷き）:
+
+> **実装状況**: [PSTaskContext](../Sources/PSAsync2/PSTaskContext.cs)（CWT[cmdlet]）と
+> [RunAsyncMethod(Cmdlet, …)](../Sources/PSAsync2/AsyncMethodRunner.cs) オーバーロード、
+> `StopAsyncMethods(this)` を実装済み（[PSTaskContextTests](../Tests/PSAsync2.Tests/PSTaskContextTests.cs)）。
+> §8.2 のリンク結合も同オーバーロード内で完結している。§8.3〜8.5 の残りは未着手。
+
+- **ポンプ**（実行機構）— 現状どおり ThreadStatic、メインスレッドのみ、メソッド 1 回ごと。
+- **コンテキスト**（キャンセル源＋寿命）— **CWT[cmdlet]** に載せ、cmdlet 寿命。全スレッドから辿れる。
+
+なぜ CWT でなければならないか:
+
+- `StopProcessing` は**インスタンスメソッドなので `this`（cmdlet）を持つ**。CWT のキーを
+  cmdlet インスタンスにすれば、`table.TryGetValue(this, out ctx)` でワーカースレッドからでも
+  キャンセル源に到達できる。ThreadStatic / AsyncLocal は「別スレッドから見えない」ため
+  StopProcessing から辿れず、この役割を担えない（ambient 一般の性質）。
+- CWT は**基底クラスも宣言フィールドも要求しない**外付けの紐づけなので、目標 6（基底を強いない）と
+  「IDisposable 義務付けない」の両方に合致する。キーが GC されればエントリも消え、cmdlet 寿命に自動追従。
+
+> **ThreadStatic は捨てない。** ビルダー（`Create` は static、`AwaitOnCompleted` は
+> `TStateMachine` がジェネリックで `this` を取り出せない）が継続の宛先ポンプを知る手段は
+> ambient しかなく、CWT はビルダーから引けない。よって「ポンプの露出 = ThreadStatic」と
+> 「キャンセル源の保持 = CWT」は**置き換えではなく役割分担**になる。
+
+### 8.2 トークンの役割を分離する
+
+現状 1 本に潰れている `CancellationToken` を、本来の 4 役割に分ける:
+
+1. **StopProcessing 由来の寿命トークン** — コンテキストが所有（新環境は `PipelineStopToken` を包み、旧環境は自前 CTS を StopProcessing で Cancel）。
+2. **利用者が `RunAsyncMethod` に渡す外部トークン** — タイムアウト等、任意。
+3. **`ProcessRecordAsync` の引数に現れるトークン** — 1 と 2 の `CreateLinkedTokenSource` 結合。
+4. **ポンプの `Take(ct)` を中断するトークン** — 3 と同じ（どちらの理由で止まってもメインスレッドを解放したい）。
+
+結合は `RunAsyncMethod` 内で行うのが自然（スコープが 1 レコードに閉じ `using` で畳める）:
+
+```csharp
+using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetimeToken, userToken);
+var task = method(linked.Token);
+if (!task.State.IsCompleted)
+    pump.Run(() => task.State.IsCompleted, linked.Token);
+task.GetAwaiter().GetResult();
+```
+
+> **落とし穴**: `CreateLinkedTokenSource` は寿命トークン側にコールバックを登録するので、
+> リンク CTS を **per-record で Dispose しないと**、cmdlet 寿命の CTS にレコード分の
+> リスナーが積もる。現状は生トークン素通しでこの責務が無いが、結合を入れた瞬間に発生する。
+
+`lifetimeToken` をどこから得るかが鍵で、これは 8.1 のコンテキストが所有して初めて成立する。
+`RunAsyncMethod` に渡す `method` は `this.ProcessRecordAsync` なら `method.Target` が
+cmdlet インスタンスなので、これを CWT キーにして「無ければ生成・あれば取得」すれば、
+**利用者がキャンセル源を明示的に渡さなくても**ライブラリが寿命トークンを所有できる。
+
+> 注意: `method.Target` は static メソッドやキャプチャ無しラムダでは cmdlet にならない。
+> 汎用 API としては脆いので、この経路は**基底クラス / Source Generator が
+> 「キーは確実に cmdlet」を保証する**前提で堅くする。
+
+### 8.3 生トークンの内部化と、`CmdletProvider` 対応（object キー化）
+
+[§5](#5-キャンセルの現状) の弱点（生 `CancellationToken` を晒すと per-call 誤用が可能）は、
+型では防げない（トークンの寿命を型に載せられない）。正解は
+**利用者にトークンを渡させない = 寿命管理をフレームワークが所有する**こと。
+
+**生トークン版の内部化（実装済み）** — 生トークンを直接渡せる入口は per-call 誤用を招くだけで、
+現実的な用途は cmdlet を持たないポンプ機構単体テストに限られる。そこで
+`RunAsyncMethod(method, token)` を `internal` にし、公開 API から外した
+（[§5](#5-キャンセルの現状) の囲み参照）。「利用者にトークンを渡させない」を最も強く実現するのは
+API 表面から生トークンを消すことそのものなので、基底クラス / Source Generator の完成を待たず先行して行った。
+
+**object キー化と `CmdletProvider`（未実装・方針確定）** — 現状 CWT[cmdlet] のキーは `Cmdlet` だが、
+`ConditionalWeakTable` の制約は `where TKey : class` のみで、キーを `object` にできる（過去作
+PowerShell.StorageDevice が「Provider 共用のため `object` 汎用」にした前例あり → [§6](#6-過去作-6-世代の実装比較)）。
+`Cmdlet` を継承しない実行主体である `CmdletProvider` も、`StopProcessing()` を持ち
+**オーバーライド可能**（`protected internal virtual` は別アセンブリの派生クラスでも `protected` として
+override できる。C# の `protected internal` = protected **OR** internal）。よって
+`StopProcessing` override → `StopAsyncMethods(this)` の経路が Provider でも成立する。
+方針は **内部 CWT を `object` キーにしつつ、公開 API は型付きオーバーロード
+（`RunAsyncMethod(Cmdlet, …)` と `RunAsyncMethod(CmdletProvider, …)`）で型安全を維持**する。
+ただし Provider には `PipelineStopToken` が無い（`Stopping` プロパティのポーリングのみ）ため、
+Cmdlet の層 1 のような「無設定キャンセル連携」は使えず、Provider では StopProcessing override が必須になる。
+
+- **目標 2: 基底クラス `AsyncCmdlet` / `AsyncPSCmdlet`** — 内部で 8.1 のコンテキストを持ち、
+  利用者は `ProcessRecordAsync` を書くだけ。トークンを一切触らないので per-call 誤用が**表現不能**になる。
+- **目標 4: Source Generator** — `ProcessRecord`→`RunAsyncMethod` 配線を生成する際に、
+  cmdlet 寿命トークンを自動結線する。同じく利用者は寿命を選ばない。
+
+### 8.4 ワーカースレッド直からの出力 API（`WriteProgressAsync` 等）
+
+`await` の継続経由でメインスレッドに戻ってから同期 `WriteObject` を呼ぶ「素朴なケース」は、
+[§4 の元スレッド保証](#4-際立った設計特性)でそのまま安全に動く。ここに Async 版の出力 API は要らない。
+
+問題は **`await` の継続ではなく、ワーカースレッドの真っ只中から出力したいケース**。典型は
+「複数ワーカーを立てて並行に進捗を実況する」で、過去作にも実サンプルがあった:
+
+- Aerie の `TestParallelProgressCommand` — `Task.Run` で N スレッド起動し、各ワーカーが
+  `await this.WriteProgressAsync(record)` を連打（activityId 別に複数の進捗バーが同時に伸びる）。
+- PSAsync の `TestAsyncProgress` — 親子 `ProgressRecord` を並行ワーカーから `ConfigureAwait(false)` 付きで出力。
+
+`WriteProgress` は「処理の途中で高頻度に出す実況」なので、await で一旦メインへ戻る書き方が馴染まず、
+**ワーカー直から安全に出せる出力 API が事実上必須**になる。需要は太くはないが、正当性は高い
+（並行 fan-out ＋ ストリーム出力は async cmdlet の花形）。
+
+これを今の設計に載せるには、**3 つの不足**を埋める必要がある。単独機能では作れず、
+[§8.1 の CWT コンテキスト層](#81-cwt-ベースのコンテキスト層を導入する)と不可分である点に注意。
+
+1. **`Post` の完了を待てない。** 現在の [`PSTaskPump.Post`](../Sources/PSAsync2/PSTaskPump.cs) は
+   `void` で「積みっぱなし」。`await WriteProgressAsync(...)` を成立させるには、
+   「Post したアクションがメインで実行し終わるのを待てる `PSTask` を返す」API（`PostAsync` 相当）が要る。
+   完了通知には既存の `PSTaskState` がそのまま使えるので実装は素直。過去作の `AwaitableAction`
+   （TCS で往復完了を橋渡し）に相当する層。
+
+2. **ワーカーからポンプが見えない。** `WriteProgressAsync` は「今どのポンプへ Post するか」を
+   知る必要があるが、呼ぶのはワーカースレッドなので `PSTaskPump.Current`（ThreadStatic）は **null**。
+   よって **cmdlet インスタンスからポンプ（を包むコンテキスト）を引く**しかなく、
+   §8.1 の CWT[cmdlet] コンテキストが前提になる。過去作が全て `GetContext(cmdlet)` を経由するのはこのため。
+
+3. **キャンセル時にワーカーが hang する。** 現在の `Post` はポンプ破棄後に届いた継続を
+   **握り潰す**（投げっぱなし前提なので成立している）。だが `PostAsync` には「完了を待っている人」が
+   いるため、握り潰すとその `PSTask` が永遠に完了せず、ワーカー（および `Task.WhenAll`）が hang する。
+   ポンプ破棄・キャンセル時に、キュー内の未実行 `PostAsync` を
+   `SetException(OperationCanceledException)` で叩き起こす後始末が要る。過去作は Post するアクション自体を
+   キャンセル可能な `Task` にして（`GetConsumingEnumerable(ct)` ＋ リンクトークン）これを防いでいた。
+
+> まとめ: **ワーカー直出力は「行けるが CWT コンテキスト層と同時にしか作れない」。**
+> かつ、今の投げっぱなし `Post` には無い 2 つの契約（完了待ち・キャンセル時の hang 回避）を
+> 追加する必要がある。したがって着手順は **コンテキスト層 → 出力 Async API** で固定される。
+
+### 8.5 実装の着手順（案）
+
+1. ~~CWT ベースのコンテキスト型を新設し、`CmdletCancellation` の役割（cmdlet 寿命の CTS）を吸収する。~~
+   **完了**。`PSTaskContext` が CWT[cmdlet] で cmdlet 寿命の CTS を所有し、Cancel/Dispose の直列化
+   (StopProcessing/Dispose レース対策) も内包する。旧 `CmdletCancellation` クラスは畳み込んで削除した。
+2. ~~`RunAsyncMethod` にリンク結合（8.2）を入れる。~~ **完了**。`RunAsyncMethod(Cmdlet, method, userToken)` が
+   寿命トークンと `userToken` を `CreateLinkedTokenSource` で結合し、per-record で `using` 破棄する。
+   なお `method.Target` 経由ではなく **`Cmdlet` を明示引数で受ける**形にしたため、static メソッドや
+   キャプチャ無しラムダでキーを取り違える脆さ（§8.2 の注意）を構造的に回避している。
+3. 基底クラス（8.3）で `RunAsyncMethod(this, …)` の `this` 受け渡しを隠蔽し、生トークン版を封じる。**未着手**。
+4. `Post` の完了待ち版（`PostAsync`）とキャンセル時の hang 回避を実装し、その上に
+   `WriteProgressAsync` などワーカー直出力 API を載せる（8.4）。CWT コンテキスト層が前提。**未着手**。
+5. Source Generator（目標 4）で配線を自動化する。**未着手**。
+
+Aerie.PowerShell.Async の **Context（cmdlet 寿命）/ Scope（メソッド 1 回）2 層構造**が、
+PSAsync2 の「CTS = cmdlet 寿命 / ポンプ = メソッド 1 回」の分離と綺麗に対応するため、
+コンテキスト層の設計は Aerie を下敷きにするのが筋が良い。
+
+---
+
+## 付録 A. 参考メモ: PowerShell 本体のイベント機構との対比（未決）
+
+> **ステータス: 判断保留。** これは設計判断ではなく、`Register-ObjectEvent` の仕組みを調べた際の
+> 記録。PSAsync2 が「後追い出力」やイベント連携をどう扱うかは pros/cons をまだ比較していない。
+> ここは結論ではなく、その検討の出発点として残す。
+
+### 調べた事実（SMA `engine/EventManager.cs`）
+
+`Register-ObjectEvent -Action { ... }` の scriptblock は「パイプラインが終わった後」でも実行でき、
+出力もできる。その配線は 2 段構え:
+
+1. **実行タイミング = Runspace のアイドル割り込み。** イベント発火時（任意のワーカースレッド）は
+   `_actionQueue`（`Queue<EventAction>`）に**積むだけ**で、そこでは実行しない。積んだ後 `PulseEngine()`
+   が Runspace を pulse し、**エンジンが実行の合間（`CheckForInterrupts`）にアイドルになった瞬間**、
+   `ProcessPendingActions()` がパイプラインスレッド上でキューを捌く。登録したパイプラインは終了済みでも、
+   **Runspace 自体は生きている**ので実行できる。
+2. **出力先 = Job の出力ストリーム。** `PSEventJob.Invoke` は scriptblock の出力をローカル `List` に
+   受け（`Pipe(results)`）、`LogErrorsAndOutput` が `this.WriteObject(...)`（`this` = `PSEventJob`）で
+   **Job の Output ストリームへ流す**。元のパイプラインには書いていない。だから `Receive-Job` で拾え、
+   対話ホストではホストがジョブ出力を拾って表示する。
+
+### PSAsync2 との対比で見えた論点（結論は出していない）
+
+- **ポンプの寿命が違う。** PSAsync2 のポンプは **パイプライン（`ProcessRecord`）寿命**に閉じ、
+  `WriteObject` 元スレッド保証もその間だけ。エンジンのイベント機構は **Runspace 寿命**で回るので、
+  パイプラインをまたいだ「後追い出力」ができる。→ PSAsync2 は現状 fire-and-forget な後追い出力を
+  構造的に持たない。欲しくなったら「独自ポンプの延命」ではなく **`Job` を返す**のが PowerShell 流かも
+  しれない（要検討）。
+- **二重ポンプの競合懸念。** エンジンのイベント処理は「実行の合間」に走る。PSAsync2 の `pump.Run` が
+  `ProcessRecord` スレッドを `BlockingCollection.Take` で**ブロッキング占有**している間、
+  エンジンはその合間に到達しにくく、`Register-ObjectEvent` の Action がキューに溜まったまま捌かれない
+  恐れがある。長時間 await する cmdlet と PowerShell イベントの相性問題として未検証。
+- **cmdlet 内でイベントを await したい場合。** エンジンのイベントキューを経由するより、イベントハンドラ
+  から直接 PSAsync2 のポンプへ `PostAsync`（= `TaskCompletionSource` パターン）する方が素直に見える。
+  §8.4 のワーカー直出力と同じ基盤に乗る。ただしこれも pros/cons 未整理。
+
+参照: [PowerShell/PowerShell `src/System.Management.Automation/engine/EventManager.cs`](https://github.com/PowerShell/PowerShell/blob/master/src/System.Management.Automation/engine/EventManager.cs)（`PSLocalEventManager` / `PSEventJob`）。

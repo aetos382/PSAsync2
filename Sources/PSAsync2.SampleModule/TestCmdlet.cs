@@ -5,14 +5,15 @@ using System.Threading.Tasks;
 
 namespace PSAsync2.SampleModule;
 
-// このサンプルの要点: Cmdlet に IDisposable は実装していない。
+// このサンプルの要点: Cmdlet に IDisposable も CmdletCancellation フィールドも持たせていない。
+//
+// cmdlet 寿命のキャンセル源は RunAsyncMethod(this, ...) が CWT[cmdlet] のコンテキストとして
+// 自動的に所有する。利用者は寿命トークンを作って持ち回る必要がない。
 //
 // - PS 7.6+ (PipelineStopToken あり / net10.0): StopProcessing のオーバーライドすら不要。
-//   エンジン所有のキャンセルトークンを RunAsyncMethod に渡すだけでキャンセル連携が成立する。
+//   エンジン所有の PipelineStopToken を userToken として渡すだけでキャンセル連携が成立する。
 // - 古い環境 (net481 / netstandard2.0): PipelineStopToken が無いため StopProcessing を
-//   オーバーライドしてキャンセルを発火させる (= 実装者の責務)。ただし CmdletCancellation の
-//   Dispose は必須ではない (CancellationTokenSource はファイナライザで後始末される) ため、
-//   IDisposable は実装しない。
+//   オーバーライドし、StopAsyncMethods(this) でキャンセルを発火させる (= 実装者の責務)。
 [Cmdlet(VerbsDiagnostic.Test, "Cmdlet")]
 public sealed class TestCmdlet : Cmdlet
 {
@@ -20,21 +21,19 @@ public sealed class TestCmdlet : Cmdlet
     /// <inheritdoc />
     protected override void ProcessRecord()
     {
-        AsyncMethodRunner.RunAsyncMethod(this.ProcessRecordAsync, this.PipelineStopToken);
+        AsyncMethodRunner.RunAsyncMethod(this, this.ProcessRecordAsync, this.PipelineStopToken);
     }
 #else
-    private readonly CmdletCancellation _cancellation = new();
-
     /// <inheritdoc />
     protected override void ProcessRecord()
     {
-        AsyncMethodRunner.RunAsyncMethod(this.ProcessRecordAsync, this._cancellation.Token);
+        AsyncMethodRunner.RunAsyncMethod(this, this.ProcessRecordAsync);
     }
 
     /// <inheritdoc />
     protected override void StopProcessing()
     {
-        this._cancellation.Cancel();
+        AsyncMethodRunner.StopAsyncMethods(this);
     }
 #endif
 
