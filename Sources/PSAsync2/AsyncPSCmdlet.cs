@@ -1,3 +1,4 @@
+using System;
 using System.Management.Automation;
 using System.Threading;
 
@@ -15,11 +16,13 @@ namespace PSAsync2;
 /// </para>
 /// <para>
 /// 詳しい振る舞い (未オーバーライドのフェーズにはポンプを立てない・キャンセル寿命の所有者・
-/// 古い環境での <c>StopProcessing</c> 連携) は <see cref="AsyncCmdlet"/> と同一である。
+/// 古い環境での <c>StopProcessing</c> 連携・パイプライン完了時の <see cref="IDisposable"/> による
+/// コンテキスト破棄) は <see cref="AsyncCmdlet"/> と同一である。
 /// </para>
 /// </remarks>
 public abstract class AsyncPSCmdlet :
-    PSCmdlet
+    PSCmdlet,
+    IDisposable
 {
     private readonly AsyncCmdletOverrides _overrides;
 
@@ -98,5 +101,32 @@ public abstract class AsyncPSCmdlet :
         CancellationToken cancellationToken)
     {
         return PSTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// パイプライン完了時にエンジンが呼ぶ。非同期実行コンテキストを破棄したうえで、
+    /// 派生クラスの <see cref="Dispose(bool)"/> によるクリーンアップを行う。
+    /// </summary>
+    public void Dispose()
+    {
+        this.Dispose(true);
+        GC.SuppressFinalize(this);
+    }
+
+    /// <summary>
+    /// リソースを解放する。<paramref name="disposing"/> が <c>true</c> のとき、この基底クラスは
+    /// 非同期実行コンテキスト (キャンセル源) を明示破棄する。独自のリソースを持つ派生クラスは、
+    /// これをオーバーライドして <c>base.Dispose(disposing)</c> を呼びつつ自前の解放を足す。
+    /// </summary>
+    /// <param name="disposing">
+    /// マネージリソースを解放してよいなら <c>true</c> (<see cref="Dispose()"/> からの呼び出し)。
+    /// </param>
+    protected virtual void Dispose(
+        bool disposing)
+    {
+        if (disposing)
+        {
+            this.DisposeAsyncOperations();
+        }
     }
 }

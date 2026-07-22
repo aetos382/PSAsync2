@@ -73,6 +73,31 @@ public sealed class AsyncCmdletTests
         Assert.AreSequenceEqual(["begin", "process", "end"], phases);
     }
 
+    [TestMethod]
+    public void AsyncCmdlet_Disposeで寿命コンテキストが破棄される()
+    {
+        var cmdlet = new AllPhasesCommand();
+
+        // 一度実行してコンテキストを生成させる。
+        AsyncMethodRunner.RunAsyncMethod(cmdlet, _ => PSTask.CompletedTask);
+        Assert.IsTrue(AsyncOperationContext.TryGet(cmdlet, out _));
+
+        cmdlet.Dispose();
+
+        // 基底クラスの Dispose が DisposeAsyncOperations 経由でコンテキストを CWT から外す。
+        Assert.IsFalse(AsyncOperationContext.TryGet(cmdlet, out _));
+    }
+
+    [TestMethod]
+    public void AsyncCmdlet_派生のDispose_boolがbase経由で呼ばれる()
+    {
+        var cmdlet = new DisposeProbeCommand();
+
+        cmdlet.Dispose();
+
+        Assert.IsTrue(cmdlet.Disposed, "派生クラスの Dispose(bool) が呼ばれていません。");
+    }
+
     private static Collection<PSObject> InvokeCommand<TCommand>(
         string verb,
         string noun)
@@ -173,6 +198,21 @@ public sealed class AllPhasesCommand :
     {
         await Task.Yield();
         this.WriteObject("end");
+    }
+}
+
+/// <summary>派生クラスの Dispose(bool) が base.Dispose() 経由で呼ばれることを確認する cmdlet。</summary>
+[UsedImplicitly]
+internal sealed class DisposeProbeCommand :
+    AsyncCmdlet
+{
+    public bool Disposed { get; private set; }
+
+    protected override void Dispose(
+        bool disposing)
+    {
+        this.Disposed = true;
+        base.Dispose(disposing);
     }
 }
 

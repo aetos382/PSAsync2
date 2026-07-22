@@ -202,6 +202,25 @@ per-call 寿命のトークンを誤って渡す余地もない（§5 の弱点�
 デッドロックを避ける）。キャンセル不能なトークン（旧環境の `default` 含む）は登録しない。`userToken` は純粋な
 外部トークン（タイムアウト等）に戻った。
 
+**明示破棄は任意の escape hatch として公開する。** 破棄しなくてもリークしない（弱参照キーの CWT と
+`CancellationTokenSource` のファイナライザ）が、GC を待たず即座に解放したい利用者向けに入口を用意する。
+公開面は `AsyncOperationContext` 型を晒さず、`CmdletExtensions.DisposeAsyncOperations(this Cmdlet)` /
+`(this CmdletProvider)` の拡張メソッドとする。内部では `AsyncOperationContext.DisposeFor(owner)` が
+**CWT からエントリを外してから `Dispose()` を呼ぶ**。この順序が要点で、`Dispose()` は CTS を破棄するため、
+先にテーブルから外さないと破棄後の `GetOrCreate` が破棄済みコンテキストを返してしまう。外す実装により、
+破棄後に同じ owner で非同期メソッドを起動すると新しいコンテキストが生成される。冪等で、未実行 owner や
+二度目の呼び出しは無害。
+
+- **Cmdlet**: 基底クラス `AsyncCmdlet` / `AsyncPSCmdlet` が `IDisposable` を実装し、エンジンがパイプライン完了時に
+  自動で呼ぶ `Dispose()` から `DisposeAsyncOperations()` を実行する（[dispose パターン](https://learn.microsoft.com/dotnet/standard/garbage-collection/implementing-dispose)の
+  `Dispose(bool)` を派生クラスの拡張点として残す）。よって基底クラス利用者は明示呼び出し不要。継承しない利用者は
+  自身の `Dispose` から拡張メソッドを呼べる。
+- **CmdletProvider**: エンジンは Provider の `IDisposable` を**見ない**（`CmdletProvider` 基底が `IDisposable` を実装せず、
+  自動 `Dispose()` 呼び出しもない）。実装しても呼ばれず誤解を招くだけなので `IDisposable` は実装しない。
+  プロバイダー削除時にエンジンが呼ぶ破棄フックは `Stop()`（`StopProcessing` とは別物）であり、そこから
+  `DisposeAsyncOperations()` を呼ぶのが正着（サンプル [TestProvider](../Sources/PSAsync2.SampleModule/TestProvider.cs) 参照）。
+- 層 3 の Analyzer 支援では、この明示破棄の配線（`Dispose` / `Stop` からの呼び出し）も推奨対象に含める（実装は後回し）。
+
 > **生トークン版 `RunAsyncMethod(method, token)` は `internal`。**
 > 当初これを「手動で寿命管理する利用者向けの escape hatch」として公開していたが、生トークンを
 > 直接渡せること自体が §5 の per-call 誤用を招く。現実的な用途は cmdlet を持たないポンプ機構単体の

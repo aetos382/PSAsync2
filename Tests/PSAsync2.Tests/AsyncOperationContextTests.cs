@@ -176,6 +176,55 @@ public sealed class AsyncOperationContextTests
     }
 
     [TestMethod]
+    public void DisposeForはコンテキストをCWTから外す()
+    {
+        var cmdlet = new ProbeCommand();
+
+        AsyncOperationContext.GetOrCreate(cmdlet);
+        Assert.IsTrue(AsyncOperationContext.TryGet(cmdlet, out _));
+
+        AsyncOperationContext.DisposeFor(cmdlet);
+
+        Assert.IsFalse(AsyncOperationContext.TryGet(cmdlet, out _));
+    }
+
+    [TestMethod]
+    public void DisposeFor後のGetOrCreateは新しいコンテキストを返す()
+    {
+        var cmdlet = new ProbeCommand();
+
+        var first = AsyncOperationContext.GetOrCreate(cmdlet);
+        AsyncOperationContext.DisposeFor(cmdlet);
+        var second = AsyncOperationContext.GetOrCreate(cmdlet);
+
+        // 破棄で CWT から外れているため、再取得は破棄済みではない新しいコンテキスト。
+        Assert.AreNotSame(first, second);
+        Assert.IsFalse(second.Token.IsCancellationRequested);
+    }
+
+    [TestMethod]
+    public void DisposeForは冪等で二度目以降は何もしない()
+    {
+        var cmdlet = new ProbeCommand();
+
+        AsyncOperationContext.GetOrCreate(cmdlet);
+
+        AsyncOperationContext.DisposeFor(cmdlet);
+        AsyncOperationContext.DisposeFor(cmdlet); // 二度目は無害
+    }
+
+    [TestMethod]
+    public void 未実行cmdletへのDisposeForは安全に無視される()
+    {
+        var cmdlet = new ProbeCommand();
+
+        // コンテキストが未生成でもクラッシュしないこと。
+        AsyncOperationContext.DisposeFor(cmdlet);
+
+        Assert.IsFalse(AsyncOperationContext.TryGet(cmdlet, out _));
+    }
+
+    [TestMethod]
     public void 値を返すRunAsyncMethodは結果を返す()
     {
         var cmdlet = new ProbeCommand();

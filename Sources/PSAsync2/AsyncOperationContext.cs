@@ -36,11 +36,13 @@ namespace PSAsync2;
 /// 義務付けなくてもリークしない (<see cref="CancellationTokenSource"/> はファイナライザを持つ)。
 /// </para>
 /// <para>
-/// <see cref="Dispose"/> は<b>任意</b>である。エンジンが cmdlet を破棄する瞬間を外付けの
-/// コンテキストから捕捉する汎用的な手段は無く (CWT はキー回収を通知しない)、ライブラリ本体は
+/// 破棄は<b>任意</b>である。エンジンが cmdlet を破棄する瞬間を外付けの
+/// コンテキストから捕捉する汎用的な手段は無く (CWT はキー回収を通知しない)、通常の実行経路では
 /// <see cref="Dispose"/> をどこからも呼ばない。呼ばなくても上記のとおりリークしないが、呼べば
 /// <see cref="CancellationTokenSource"/> と (net10.0 では) <c>PipelineStopToken</c> への登録を
-/// GC を待たずに即座に解放できる。呼び出しは cmdlet 自身の <c>Dispose</c> を持つ利用者や基底クラス、
+/// GC を待たずに即座に解放できる。明示破棄は <see cref="DisposeFor(object)"/> を入口とし、
+/// これは CWT からエントリを外してから <see cref="Dispose"/> を呼ぶ。呼び出しは cmdlet 自身の
+/// <c>Dispose</c> を持つ利用者や基底クラス (<see cref="AsyncCmdlet"/> / <see cref="AsyncPSCmdlet"/>)、
 /// あるいは Analyzer 支援 (design.md の §5 層3) 経由で行われることを想定した escape hatch である。
 /// </para>
 /// <para>
@@ -182,6 +184,30 @@ internal sealed class AsyncOperationContext :
         {
             pump = this._currentPump;
             return pump is not null;
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="owner"/> に紐づくコンテキストがあれば CWT から外して破棄する。無ければ何もしない。
+    /// 明示破棄の escape hatch の入口 (クラスの説明を参照)。任意のスレッドから安全に呼べる。
+    /// </summary>
+    /// <remarks>
+    /// <see cref="Dispose"/> は <see cref="_cts"/> を破棄するため、破棄後に同じ <paramref name="owner"/> で
+    /// <see cref="GetOrCreate(object)"/> が呼ばれても破棄済みのコンテキストを返してはならない。よって
+    /// <see cref="Dispose"/> の前に必ず <see cref="ConditionalWeakTable{TKey, TValue}.Remove(TKey)"/> でエントリを外し、
+    /// 以降の <see cref="GetOrCreate(object)"/> が新しいコンテキストを生成するようにする。二重呼び出しは、
+    /// エントリが既に無いか <see cref="Dispose"/> が冪等なため無害。
+    /// </remarks>
+    /// <param name="owner">破棄対象の実行主体。</param>
+    public static void DisposeFor(
+        object owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+
+        if (Table.TryGetValue(owner, out var context))
+        {
+            Table.Remove(owner);
+            context.Dispose();
         }
     }
 

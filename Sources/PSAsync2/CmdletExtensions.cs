@@ -107,6 +107,33 @@ public static class CmdletExtensions
     }
 
     /// <summary>
+    /// <paramref name="cmdlet"/> に紐づく非同期実行コンテキストを明示的に破棄する。進行中の
+    /// <c>StopProcessing</c> があればその完了を待ってから、cmdlet 寿命のキャンセル源
+    /// (<see cref="CancellationTokenSource"/>) と停止トークンへの登録を解放する。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// この呼び出しは<b>任意</b>である。破棄しなくても、コンテキストは cmdlet の GC に自動追従して
+    /// リークしない (弱参照キーの <c>ConditionalWeakTable</c> と <see cref="CancellationTokenSource"/> の
+    /// ファイナライザによる)。呼べば GC を待たずに即座に解放できる escape hatch で、cmdlet 自身の
+    /// <c>Dispose</c> から呼ぶことを想定する。基底クラス <see cref="AsyncCmdlet"/> / <see cref="AsyncPSCmdlet"/> は
+    /// これを既定で肩代わりするため、基底クラス利用者は明示呼び出し不要。
+    /// </para>
+    /// <para>
+    /// 冪等で、二度目以降の呼び出しや一度も実行していない cmdlet に対しては何もしない。破棄後に
+    /// 同じ cmdlet で再び非同期メソッドを起動すると、新しいコンテキストが生成される。
+    /// </para>
+    /// </remarks>
+    /// <param name="cmdlet">破棄対象の cmdlet。</param>
+    public static void DisposeAsyncOperations(
+        this Cmdlet cmdlet)
+    {
+        ArgumentNullException.ThrowIfNull(cmdlet);
+
+        AsyncOperationContext.DisposeFor(cmdlet);
+    }
+
+    /// <summary>
     /// <see cref="AsyncMethodRunner.RunAsyncMethod(CmdletProvider, Func{CancellationToken, PSTask}, CancellationToken)"/>
     /// を <c>this.RunAsyncMethod(...)</c> の形で呼べるようにする糖衣。
     /// キャンセル連携の注意は転送先の static メソッドと同じ (Provider では <c>StopProcessing</c> 配線が必須)。
@@ -148,5 +175,19 @@ public static class CmdletExtensions
         this CmdletProvider provider)
     {
         AsyncMethodRunner.StopAsyncMethods(provider);
+    }
+
+    /// <summary>
+    /// <paramref name="provider"/> に紐づく非同期実行コンテキストを明示的に破棄する。
+    /// <see cref="DisposeAsyncOperations(Cmdlet)"/> の <see cref="CmdletProvider"/> 版で、
+    /// 振る舞い (任意・冪等・破棄後の再生成) は同一。
+    /// </summary>
+    /// <param name="provider">破棄対象のプロバイダー。</param>
+    public static void DisposeAsyncOperations(
+        this CmdletProvider provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+
+        AsyncOperationContext.DisposeFor(provider);
     }
 }
