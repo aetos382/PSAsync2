@@ -80,6 +80,56 @@ public static class AsyncMethodRunner
     }
 
     /// <summary>
+    /// 値を返す <paramref name="method"/> を <paramref name="cmdlet"/> の寿命に紐づけて起動し、完了するまで
+    /// 現在のスレッドでメッセージポンプを回して結果を返す。<c>bool</c> を返す <c>ItemExists</c> のような
+    /// 戻り値ありフックを非同期化するための版。寿命所有・リンク結合・キャンセル連携は
+    /// <see cref="RunAsyncMethod(Cmdlet, Func{CancellationToken, PSTask}, CancellationToken)"/> と同一。
+    /// </summary>
+    /// <typeparam name="T"><paramref name="method"/> が返す値の型。</typeparam>
+    /// <param name="cmdlet">実行元の cmdlet。コンテキストのキーになる。</param>
+    /// <param name="method">起動する非同期メソッド。</param>
+    /// <param name="userToken">
+    /// タイムアウト等、利用者が任意に渡す外部トークン。cmdlet 寿命トークンと結合される。
+    /// </param>
+    /// <returns><paramref name="method"/> の実行結果。</returns>
+    public static T RunAsyncMethod<T>(
+        Cmdlet cmdlet,
+        Func<CancellationToken, PSTask<T>> method,
+        CancellationToken userToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(cmdlet);
+        ArgumentNullException.ThrowIfNull(method);
+
+        return RunWithOwnerLifetime(cmdlet, method, userToken);
+    }
+
+    /// <summary>
+    /// 値を返す <paramref name="method"/> を <paramref name="provider"/> の寿命に紐づけて起動し、完了するまで
+    /// 現在のスレッドでメッセージポンプを回して結果を返す。
+    /// <see cref="RunAsyncMethod{T}(Cmdlet, Func{CancellationToken, PSTask{T}}, CancellationToken)"/> の
+    /// <see cref="CmdletProvider"/> 版で、戻り値ありフック (<c>ItemExists</c> / <c>IsValidPath</c> など) の
+    /// 非同期化に使う。キャンセル連携の注意は
+    /// <see cref="RunAsyncMethod(CmdletProvider, Func{CancellationToken, PSTask}, CancellationToken)"/> と同じ。
+    /// </summary>
+    /// <typeparam name="T"><paramref name="method"/> が返す値の型。</typeparam>
+    /// <param name="provider">実行元のプロバイダー。コンテキストのキーになる。</param>
+    /// <param name="method">起動する非同期メソッド。</param>
+    /// <param name="userToken">
+    /// タイムアウト等、利用者が任意に渡す外部トークン。プロバイダー寿命トークンと結合される。
+    /// </param>
+    /// <returns><paramref name="method"/> の実行結果。</returns>
+    public static T RunAsyncMethod<T>(
+        CmdletProvider provider,
+        Func<CancellationToken, PSTask<T>> method,
+        CancellationToken userToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        ArgumentNullException.ThrowIfNull(method);
+
+        return RunWithOwnerLifetime(provider, method, userToken);
+    }
+
+    /// <summary>
     /// 実行主体 (<paramref name="owner"/>) 寿命のコンテキストを取得し、その寿命トークンと
     /// <paramref name="userToken"/> を結合したトークンで <paramref name="method"/> を回す共通実装。
     /// </summary>
@@ -98,6 +148,22 @@ public static class AsyncMethodRunner
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(context.Token, userToken);
 
         RunCore(method, linked.Token);
+    }
+
+    /// <summary>
+    /// <see cref="RunWithOwnerLifetime(object, Func{CancellationToken, PSTask}, CancellationToken)"/> の
+    /// 値を返す版。
+    /// </summary>
+    private static T RunWithOwnerLifetime<T>(
+        object owner,
+        Func<CancellationToken, PSTask<T>> method,
+        CancellationToken userToken)
+    {
+        var context = AsyncOperationContext.GetOrCreate(owner);
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(context.Token, userToken);
+
+        return RunCore(method, linked.Token);
     }
 
     /// <summary>
@@ -184,5 +250,25 @@ public static class AsyncMethodRunner
 
         // 同期完了・非同期完了のいずれでも、例外があればここで呼び出し元スレッドへ再送出する。
         task.GetAwaiter().GetResult();
+    }
+
+    private static T RunCore<T>(
+        Func<CancellationToken, PSTask<T>> method,
+        CancellationToken cancellationToken)
+    {
+        using var pump = PSTaskPump.Install();
+
+        var task = method(cancellationToken);
+        var state = task.State;
+
+        if (!state.IsCompleted)
+        {
+            // 未完了の await が一度でもあれば、完了するまでポンプを回す。
+            pump.Run(() => state.IsCompleted, cancellationToken);
+        }
+
+        // 同期完了・非同期完了のいずれでも、例外があればここで呼び出し元スレッドへ再送出する。
+        // 完了していれば結果を、例外があれば再送出して返す。
+        return task.GetAwaiter().GetResult();
     }
 }

@@ -428,9 +428,15 @@ Cmdlet の層 1 のような「無設定キャンセル連携」は使えず、P
    `StopProcessing`→`StopAsyncMethods(this)` の override が必須になる。サンプルは
    [TestProvider](../Sources/PSAsync2.SampleModule/TestProvider.cs)、検証は
    [CmdletProviderTests](../Tests/PSAsync2.Tests/CmdletProviderTests.cs)。
-5. `Post` の完了待ち版（`PostAsync`）とキャンセル時の hang 回避を実装し、その上に
+5. ~~戻り値ありフックを回す `RunAsyncMethod<T>`。~~ **完了**。`ItemExists` / `IsValidPath` のように
+   `bool` を返す Provider フックを非同期化する前提として、`PSTask<T>` を回して結果を返す
+   `RunAsyncMethod<T>(Cmdlet, …)` / `RunAsyncMethod<T>(CmdletProvider, …)` を追加した
+   （[AsyncMethodRunner](../Sources/PSAsync2/AsyncMethodRunner.cs)）。寿命所有・リンク結合・キャンセル連携は
+   void 版と同一で、`RunCore<T>` が `GetAwaiter().GetResult()` の戻り値をそのまま返す。これは
+   Provider 用オプション基底クラス（`AsyncItemCmdletProvider` 等、未着手）の前提になる。
+6. `Post` の完了待ち版（`PostAsync`）とキャンセル時の hang 回避を実装し、その上に
    `WriteProgressAsync` などワーカー直出力 API を載せる（8.4）。CWT コンテキスト層が前提。**未着手**。
-6. Source Generator（目標 4）で配線を自動化する。**未着手**。
+7. Source Generator（目標 4）で配線を自動化する。**未着手**。
 
 Aerie.PowerShell.Async の **Context（cmdlet 寿命）/ Scope（メソッド 1 回）2 層構造**が、
 PSAsync2 の「CTS = cmdlet 寿命 / ポンプ = メソッド 1 回」の分離と綺麗に対応するため、

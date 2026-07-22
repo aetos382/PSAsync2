@@ -159,6 +159,62 @@ public sealed class AsyncOperationContextTests
         Assert.IsFalse(reached);
     }
 
+    [TestMethod]
+    public void 値を返すRunAsyncMethodは結果を返す()
+    {
+        var cmdlet = new ProbeCommand();
+
+        var result = AsyncMethodRunner.RunAsyncMethod(
+            cmdlet,
+            async ct =>
+            {
+                await Task.Delay(10, ct);
+                return 42;
+            });
+
+        Assert.AreEqual(42, result);
+    }
+
+    [TestMethod]
+    public void 値を返すRunAsyncMethodは例外を呼び出し元へ再送出する()
+    {
+        var cmdlet = new ProbeCommand();
+
+        Assert.Throws<InvalidOperationException>(() =>
+        {
+            AsyncMethodRunner.RunAsyncMethod<int>(
+                cmdlet,
+                async ct =>
+                {
+                    await Task.Yield();
+                    throw new InvalidOperationException("boom");
+                });
+        });
+    }
+
+    [TestMethod]
+    public void 値を返すRunAsyncMethodでも進行中のレコードが中断される()
+    {
+        var cmdlet = new ProbeCommand();
+
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(50, CancellationToken.None);
+            AsyncMethodRunner.StopAsyncMethods(cmdlet);
+        });
+
+        Assert.Throws<OperationCanceledException>(() =>
+        {
+            AsyncMethodRunner.RunAsyncMethod(
+                cmdlet,
+                async ct =>
+                {
+                    await Task.Delay(10_000, ct);
+                    return 1;
+                });
+        });
+    }
+
     private sealed class ProbeCommand : Cmdlet
     {
     }

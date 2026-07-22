@@ -86,6 +86,45 @@ public sealed class CmdletProviderTests
         Assert.IsFalse(AsyncOperationContext.TryGet(provider, out _));
     }
 
+    [TestMethod]
+    public void 値を返すRunAsyncMethodは結果を返す()
+    {
+        var provider = new ProbeProvider();
+
+        var result = AsyncMethodRunner.RunAsyncMethod(
+            provider,
+            async ct =>
+            {
+                await Task.Delay(10, ct);
+                return true;
+            });
+
+        Assert.IsTrue(result);
+    }
+
+    [TestMethod]
+    public void 値を返すRunAsyncMethodでも進行中の操作が中断される()
+    {
+        var provider = new ProbeProvider();
+
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(50, CancellationToken.None);
+            AsyncMethodRunner.StopAsyncMethods(provider);
+        });
+
+        Assert.Throws<OperationCanceledException>(() =>
+        {
+            AsyncMethodRunner.RunAsyncMethod(
+                provider,
+                async ct =>
+                {
+                    await Task.Delay(10_000, ct);
+                    return true;
+                });
+        });
+    }
+
     private sealed class ProbeProvider : CmdletProvider
     {
     }
