@@ -25,7 +25,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\Generators\PSAsync2.SourceGenerator\PSAsync2.SourceGenerator.csproj">
+    <ProjectReference Include="..\..\Analyzers\PSAsync2.Analyzers\PSAsync2.Analyzers.csproj">
       <OutputItemType>Analyzer</OutputItemType>
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
     </ProjectReference>

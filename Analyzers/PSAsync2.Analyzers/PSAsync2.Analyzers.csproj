@@ -5,6 +5,7 @@
     <IsRoslynComponent>true</IsRoslynComponent>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <UsePolyfills>true</UsePolyfills>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
 
   <ItemGroup>

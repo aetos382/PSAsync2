@@ -1,13 +1,14 @@
 <Solution>
-  <Folder Name="/Generators/">
-    <Project Path="Generators/PSAsync2.SourceGenerator/PSAsync2.SourceGenerator.csproj" />
+  <Folder Name="/Analyzers/">
+    <Project Path="Analyzers/PSAsync2.Analyzers/PSAsync2.Analyzers.csproj" />
+    <Project Path="Analyzers/PSAsync2.CodeFixes/PSAsync2.CodeFixes.csproj" />
   </Folder>
   <Folder Name="/Sources/">
     <Project Path="Sources/PSAsync2.SampleModule/PSAsync2.SampleModule.csproj" />
     <Project Path="Sources/PSAsync2/PSAsync2.csproj" />
   </Folder>
   <Folder Name="/Tests/">
-    <Project Path="Tests/PSAsync2.SourceGenerator.Tests/PSAsync2.SourceGenerator.Tests.csproj" />
+    <Project Path="Tests/PSAsync2.Analyzers.Tests/PSAsync2.Analyzers.Tests.csproj" />
     <Project Path="Tests/PSAsync2.Tests/PSAsync2.Tests.csproj" />
   </Folder>
 </Solution>

@@ -43,4 +43,44 @@
     <PackageReference Include="JetBrains.Annotations" PrivateAssets="all" />
   </ItemGroup>
 
+  <!--
+    自作の Roslyn コンポーネントを PSAsync2 から参照する。
+    - Analyzers はドッグフーディング（PSAsync2 自身の解析）も兼ねて Analyzer として適用する。
+    - CodeFixes は csc の analyzer host が Workspaces を解決できずロード警告になるため適用はせず、
+      pack への同梱のためだけにビルド依存として参照する（下の _AddRoslynComponentsToPackage）。
+    いずれも ReferenceOutputAssembly="false" で PSAsync2 の参照アセンブリには載せない。
+    ProjectReference にしておくことで pack 前に両 DLL が確実にビルドされる。
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\Analyzers\PSAsync2.Analyzers\PSAsync2.Analyzers.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\Analyzers\PSAsync2.CodeFixes\PSAsync2.CodeFixes.csproj"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <!--
+    Analyzer / CodeFix の両 DLL を NuGet パッケージの analyzers/dotnet/cs へ同梱する（設計文書 §9.1）。
+    Analyzer は netstandard2.0 単一ターゲットなので TFM ごとに同一 DLL を指す。重複配置を避けるため
+    パッケージ生成が一度だけ行われる代表 TFM のときにのみ実行する。pack の実挙動は Release ビルド
+    （GeneratePackageOnBuild）で検証する。
+  -->
+  <PropertyGroup>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_AddRoslynComponentsToPackage</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <Target Name="_AddRoslynComponentsToPackage" Condition="'$(TargetFramework)' == 'netstandard2.0'">
+    <MSBuild Projects="..\..\Analyzers\PSAsync2.Analyzers\PSAsync2.Analyzers.csproj" Targets="Build">
+      <Output TaskParameter="TargetOutputs" ItemName="_RoslynComponentDll" />
+    </MSBuild>
+    <MSBuild Projects="..\..\Analyzers\PSAsync2.CodeFixes\PSAsync2.CodeFixes.csproj" Targets="Build">
+      <Output TaskParameter="TargetOutputs" ItemName="_RoslynComponentDll" />
+    </MSBuild>
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="@(_RoslynComponentDll)" Condition="'%(Extension)' == '.dll'">
+        <PackagePath>analyzers/dotnet/cs</PackagePath>
+      </TfmSpecificPackageFile>
+    </ItemGroup>
+  </Target>
+
 </Project>
