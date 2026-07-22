@@ -21,14 +21,14 @@ public sealed class TestCmdlet : Cmdlet
     /// <inheritdoc />
     protected override void ProcessRecord()
     {
-        AsyncMethodRunner.RunAsyncMethod(this, this.ProcessRecordAsync);
+        this.RunAsyncMethod(this.ProcessRecordAsync);
     }
 
 #if !NET10_0_OR_GREATER
     /// <inheritdoc />
     protected override void StopProcessing()
     {
-        AsyncMethodRunner.StopAsyncMethods(this);
+        this.StopAsyncMethods();
     }
 #endif
 

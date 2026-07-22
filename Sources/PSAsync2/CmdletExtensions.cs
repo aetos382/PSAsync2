@@ -61,4 +61,92 @@ public static class CmdletExtensions
 
         return AsyncOperationContext.GetOrCreate(provider).Token;
     }
+
+    /// <summary>
+    /// <see cref="AsyncMethodRunner.RunAsyncMethod(Cmdlet, Func{CancellationToken, PSTask}, CancellationToken)"/>
+    /// を <c>this.RunAsyncMethod(this.ProcessRecordAsync)</c> の形で呼べるようにする糖衣。
+    /// 寿命所有・リンク結合・キャンセル連携は転送先の static メソッドと同一。
+    /// </summary>
+    /// <param name="cmdlet">実行元の cmdlet。</param>
+    /// <param name="method">起動する非同期メソッド。</param>
+    /// <param name="userToken">タイムアウト等、利用者が任意に渡す外部トークン。cmdlet 寿命トークンと結合される。</param>
+    public static void RunAsyncMethod(
+        this Cmdlet cmdlet,
+        Func<CancellationToken, PSTask> method,
+        CancellationToken userToken = default)
+    {
+        AsyncMethodRunner.RunAsyncMethod(cmdlet, method, userToken);
+    }
+
+    /// <summary>
+    /// 値を返す版の <see cref="RunAsyncMethod(Cmdlet, Func{CancellationToken, PSTask}, CancellationToken)"/>。
+    /// <c>ItemExists</c> のような戻り値ありフックを <c>this.RunAsyncMethod(...)</c> の形で回すための糖衣。
+    /// </summary>
+    /// <typeparam name="T"><paramref name="method"/> が返す値の型。</typeparam>
+    /// <param name="cmdlet">実行元の cmdlet。</param>
+    /// <param name="method">起動する非同期メソッド。</param>
+    /// <param name="userToken">タイムアウト等、利用者が任意に渡す外部トークン。cmdlet 寿命トークンと結合される。</param>
+    /// <returns><paramref name="method"/> の実行結果。</returns>
+    public static T RunAsyncMethod<T>(
+        this Cmdlet cmdlet,
+        Func<CancellationToken, PSTask<T>> method,
+        CancellationToken userToken = default)
+    {
+        return AsyncMethodRunner.RunAsyncMethod(cmdlet, method, userToken);
+    }
+
+    /// <summary>
+    /// <see cref="AsyncMethodRunner.StopAsyncMethods(Cmdlet)"/> を <c>this.StopAsyncMethods()</c> の形で
+    /// 呼べるようにする糖衣。古い環境の <c>StopProcessing</c> からキャンセルを発火させる連携点。
+    /// </summary>
+    /// <param name="cmdlet">キャンセル対象の cmdlet。</param>
+    public static void StopAsyncMethods(
+        this Cmdlet cmdlet)
+    {
+        AsyncMethodRunner.StopAsyncMethods(cmdlet);
+    }
+
+    /// <summary>
+    /// <see cref="AsyncMethodRunner.RunAsyncMethod(CmdletProvider, Func{CancellationToken, PSTask}, CancellationToken)"/>
+    /// を <c>this.RunAsyncMethod(...)</c> の形で呼べるようにする糖衣。
+    /// キャンセル連携の注意は転送先の static メソッドと同じ (Provider では <c>StopProcessing</c> 配線が必須)。
+    /// </summary>
+    /// <param name="provider">実行元のプロバイダー。</param>
+    /// <param name="method">起動する非同期メソッド。</param>
+    /// <param name="userToken">タイムアウト等、利用者が任意に渡す外部トークン。プロバイダー寿命トークンと結合される。</param>
+    public static void RunAsyncMethod(
+        this CmdletProvider provider,
+        Func<CancellationToken, PSTask> method,
+        CancellationToken userToken = default)
+    {
+        AsyncMethodRunner.RunAsyncMethod(provider, method, userToken);
+    }
+
+    /// <summary>
+    /// 値を返す版の <see cref="RunAsyncMethod(CmdletProvider, Func{CancellationToken, PSTask}, CancellationToken)"/>。
+    /// <c>ItemExists</c> / <c>IsValidPath</c> のような戻り値ありフックを <c>this.RunAsyncMethod(...)</c> の形で回す糖衣。
+    /// </summary>
+    /// <typeparam name="T"><paramref name="method"/> が返す値の型。</typeparam>
+    /// <param name="provider">実行元のプロバイダー。</param>
+    /// <param name="method">起動する非同期メソッド。</param>
+    /// <param name="userToken">タイムアウト等、利用者が任意に渡す外部トークン。プロバイダー寿命トークンと結合される。</param>
+    /// <returns><paramref name="method"/> の実行結果。</returns>
+    public static T RunAsyncMethod<T>(
+        this CmdletProvider provider,
+        Func<CancellationToken, PSTask<T>> method,
+        CancellationToken userToken = default)
+    {
+        return AsyncMethodRunner.RunAsyncMethod(provider, method, userToken);
+    }
+
+    /// <summary>
+    /// <see cref="AsyncMethodRunner.StopAsyncMethods(CmdletProvider)"/> を <c>this.StopAsyncMethods()</c> の形で
+    /// 呼べるようにする糖衣。Provider では <c>StopProcessing</c> のオーバーライドからこれを呼ぶのが停止を反映する唯一の経路。
+    /// </summary>
+    /// <param name="provider">キャンセル対象のプロバイダー。</param>
+    public static void StopAsyncMethods(
+        this CmdletProvider provider)
+    {
+        AsyncMethodRunner.StopAsyncMethods(provider);
+    }
 }

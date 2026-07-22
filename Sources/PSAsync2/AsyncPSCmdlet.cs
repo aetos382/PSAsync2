@@ -36,7 +36,7 @@ public abstract class AsyncPSCmdlet :
     {
         if (this._overrides.BeginProcessing)
         {
-            AsyncMethodRunner.RunAsyncMethod(this, this.BeginProcessingAsync);
+            this.RunAsyncMethod(this.BeginProcessingAsync);
         }
     }
 
@@ -45,7 +45,7 @@ public abstract class AsyncPSCmdlet :
     {
         if (this._overrides.ProcessRecord)
         {
-            AsyncMethodRunner.RunAsyncMethod(this, this.ProcessRecordAsync);
+            this.RunAsyncMethod(this.ProcessRecordAsync);
         }
     }
 
@@ -54,7 +54,7 @@ public abstract class AsyncPSCmdlet :
     {
         if (this._overrides.EndProcessing)
         {
-            AsyncMethodRunner.RunAsyncMethod(this, this.EndProcessingAsync);
+            this.RunAsyncMethod(this.EndProcessingAsync);
         }
     }
 
@@ -66,7 +66,7 @@ public abstract class AsyncPSCmdlet :
     /// </summary>
     protected override void StopProcessing()
     {
-        AsyncMethodRunner.StopAsyncMethods(this);
+        this.StopAsyncMethods();
     }
 #endif
 

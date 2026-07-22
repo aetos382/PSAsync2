@@ -119,6 +119,23 @@ cmdlet 寿命のキャンセル源（`CancellationTokenSource`）を保持する
 流れ込む cmdlet 寿命の統合トークンを返す。拡張プロパティ（C# 14 の `extension` 構文）は呼び出し側にも `LangVersion 14` を
 要求するため、あえて従来型の拡張メソッドにしてある。
 
+あわせて `AsyncMethodRunner` の static メソッドへ転送するだけの糖衣拡張メソッドを提供する
+（`Cmdlet` / `CmdletProvider` × 戻り値なし / あり の `RunAsyncMethod`、および `StopAsyncMethods`）。
+`AsyncMethodRunner.RunAsyncMethod(this, this.ProcessRecordAsync)` を `this.RunAsyncMethod(this.ProcessRecordAsync)` と
+書けるようにするためのもので、実装本体は static 側に残す（目標 6 のため static 直呼びの道も維持）。
+
+> **不採用: フェーズ専用メソッド（`RunProcessRecord` 等）。**
+> Cmdlet のフェーズが 3 つに固定であることを名前で表そうとしたが、デリゲートを受け取る以上
+> `RunProcessRecord(this.BeginProcessingAsync)` が通ってしまい、名前でフェーズを主張しながら実際には
+> 何も束縛しない「嘘の型安全」になる。フェーズを確実に束縛したい需要は `AsyncCmdlet` 継承が満たすため、
+> フェーズ専用の糖衣は増やさない。
+
+> **不採用: state 引数版 `RunAsyncMethod<TState>(TState state, Func<TState, CancellationToken, PSTask> method, …)`。**
+> クロージャのアロケーションを 1 個削れるが、1 レコード = 1 ポンプの経路では async ステートマシン・
+> `PSTask`・リンク CTS・ポンプ設置のほうが桁違いに大きく、削減効果は誤差。加えて
+> `this.RunAsyncMethod((path, self: this), static (s, ct) => s.self.GetItemAsync(s.path, ct))` は
+> せっかく糖衣で得た可読性を打ち消し、API 本数も倍増する。ホットループを回すライブラリではないため追わない。
+
 ### AsyncCmdlet / AsyncPSCmdlet （[AsyncCmdlet.cs](../Sources/PSAsync2/AsyncCmdlet.cs) / [AsyncPSCmdlet.cs](../Sources/PSAsync2/AsyncPSCmdlet.cs)）
 
 `RunAsyncMethod(this, …)` の配線と古い環境の `StopProcessing` 連携を肩代わりする**オプションの**基底クラス（詳細は [§8.5](#85-実装の着手順案)）。

@@ -26,14 +26,14 @@ public sealed class TestProvider :
     protected override void GetItem(
         string path)
     {
-        AsyncMethodRunner.RunAsyncMethod(this, ct => this.GetItemAsync(path, ct));
+        this.RunAsyncMethod(ct => this.GetItemAsync(path, ct));
     }
 
     /// <inheritdoc />
     protected override void StopProcessing()
     {
         // CmdletProvider には PipelineStopToken が無いため、この配線は net10.0 でも省略できない。
-        AsyncMethodRunner.StopAsyncMethods(this);
+        this.StopAsyncMethods();
     }
 
     private async PSTask GetItemAsync(
