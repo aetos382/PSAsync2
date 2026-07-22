@@ -13,16 +13,22 @@ using Lock = System.Object;
 namespace PSAsync2;
 
 /// <summary>
-/// cmdlet インスタンスの寿命に紐づくコンテキスト。
-/// <see cref="ConditionalWeakTable{TKey, TValue}"/> で cmdlet に外付けされ、cmdlet 寿命の
-/// キャンセル源 (<see cref="CancellationTokenSource"/>) を保持する。
+/// 実行主体 (<see cref="Cmdlet"/> または <see cref="System.Management.Automation.Provider.CmdletProvider"/>) の
+/// インスタンス寿命に紐づくコンテキスト。<see cref="ConditionalWeakTable{TKey, TValue}"/> で実行主体に外付けされ、
+/// その寿命のキャンセル源 (<see cref="CancellationTokenSource"/>) を保持する。
 /// </summary>
 /// <remarks>
 /// <para>
-/// <c>StopProcessing</c> はインスタンスメソッドで <c>this</c> (cmdlet) を持つため、CWT のキーを
-/// cmdlet インスタンスにすれば、<see cref="GetOrCreate(Cmdlet)"/> でワーカースレッドからでも
+/// <c>StopProcessing</c> はインスタンスメソッドで <c>this</c> (実行主体) を持つため、CWT のキーを
+/// 実行主体インスタンスにすれば、<see cref="GetOrCreate(object)"/> でワーカースレッドからでも
 /// キャンセル源に到達できる。<c>ThreadStatic</c> / <c>AsyncLocal</c> は別スレッドから見えないため
 /// この役割を担えない。
+/// </para>
+/// <para>
+/// キーは <see cref="object"/> にしてある。<see cref="ConditionalWeakTable{TKey, TValue}"/> の制約は
+/// <c>where TKey : class</c> のみで、<see cref="Cmdlet"/> を継承しない <c>CmdletProvider</c> も同じ CWT に
+/// 載せられる。型安全は公開 API 側 (<see cref="AsyncMethodRunner"/> / <see cref="CmdletExtensions"/>) の
+/// 型付きオーバーロードで保つ。
 /// </para>
 /// <para>
 /// CWT は基底クラスも宣言フィールドも要求しない外付けの紐づけであり、キー (cmdlet) が GC されれば
@@ -48,7 +54,7 @@ namespace PSAsync2;
 internal sealed class AsyncOperationContext :
     IDisposable
 {
-    private static readonly ConditionalWeakTable<Cmdlet, AsyncOperationContext> Table = new();
+    private static readonly ConditionalWeakTable<object, AsyncOperationContext> Table = new();
 
     private readonly CancellationTokenSource _cts = new();
     private readonly Lock _gate = new();
@@ -84,52 +90,59 @@ internal sealed class AsyncOperationContext :
     public CancellationToken Token => this._cts.Token;
 
     /// <summary>
-    /// <paramref name="cmdlet"/> に紐づくコンテキストを取得する。存在しなければ生成して紐づける。
+    /// <paramref name="owner"/> に紐づくコンテキストを取得する。存在しなければ生成して紐づける。
     /// 任意のスレッドから安全に呼び出せる。
     /// </summary>
+    /// <param name="owner">
+    /// 実行主体。<see cref="Cmdlet"/> か <see cref="System.Management.Automation.Provider.CmdletProvider"/> を想定する。
+    /// </param>
     public static AsyncOperationContext GetOrCreate(
-        Cmdlet cmdlet)
+        object owner)
     {
-        ArgumentNullException.ThrowIfNull(cmdlet);
+        ArgumentNullException.ThrowIfNull(owner);
 
-        return Table.GetValue(cmdlet, Create);
+        return Table.GetValue(owner, Create);
     }
 
     /// <summary>
-    /// <see cref="GetOrCreate(Cmdlet)"/> 用のファクトリ。cmdlet から停止源を取り出してコンテキストを生成する。
+    /// <see cref="GetOrCreate(object)"/> 用のファクトリ。実行主体から停止源を取り出してコンテキストを生成する。
     /// </summary>
     /// <remarks>
     /// <see cref="ConditionalWeakTable{TKey, TValue}.GetValue"/> はキーごとにこのファクトリをロック下で
-    /// 高々一度しか呼ばないため、吸収 (コンストラクタでの <c>Register</c>) も cmdlet 寿命で一度きりになる。
-    /// PS 7.6+ (net10.0) ではエンジン所有の <c>PipelineStopToken</c> を渡す。よってエンジンのパイプライン停止が
-    /// <see cref="Token"/> に反映され、ワーカースレッドから <see cref="Token"/> を辿るだけで停止を観測できる。
-    /// 古い環境には <c>PipelineStopToken</c> が無いため <c>default</c> を渡し、停止は <c>StopProcessing</c> →
-    /// <see cref="AsyncMethodRunner.StopAsyncMethods(Cmdlet)"/> → <see cref="Cancel"/> が担う。
+    /// 高々一度しか呼ばないため、吸収 (コンストラクタでの <c>Register</c>) も実行主体の寿命で一度きりになる。
+    /// PS 7.6+ (net10.0) の <see cref="Cmdlet"/> ではエンジン所有の <c>PipelineStopToken</c> を渡す。よって
+    /// エンジンのパイプライン停止が <see cref="Token"/> に反映され、ワーカースレッドから <see cref="Token"/> を
+    /// 辿るだけで停止を観測できる。それ以外 (古い環境の cmdlet、および <c>PipelineStopToken</c> を持たない
+    /// <c>CmdletProvider</c>) には停止源が無いため <c>default</c> を渡し、停止は <c>StopProcessing</c> →
+    /// <c>StopAsyncMethods</c> → <see cref="Cancel"/> が担う。
     /// </remarks>
     private static AsyncOperationContext Create(
-        Cmdlet cmdlet)
+        object owner)
     {
 #if NET
-        // PS 7.6+ ではエンジン所有の PipelineStopToken を停止源として吸収する。
-        return new AsyncOperationContext(cmdlet.PipelineStopToken);
-#else
-        // 古い環境には PipelineStopToken が無い。停止は StopProcessing → StopAsyncMethods → Cancel が担う。
-        return new AsyncOperationContext();
+        // PS 7.6+ の Cmdlet ではエンジン所有の PipelineStopToken を停止源として吸収する。
+        // CmdletProvider には PipelineStopToken が無いため、この経路には乗らない。
+        if (owner is Cmdlet cmdlet)
+        {
+            return new AsyncOperationContext(cmdlet.PipelineStopToken);
+        }
 #endif
+        // 停止源を辿れない環境。停止は StopProcessing → StopAsyncMethods → Cancel が担う。
+        return new AsyncOperationContext();
     }
 
     /// <summary>
-    /// <paramref name="cmdlet"/> に紐づくコンテキストが既にあれば取得する。無ければ生成しない。
-    /// <c>StopProcessing</c> のように「まだ一度も実行していない cmdlet を無駄に紐づけたくない」
+    /// <paramref name="owner"/> に紐づくコンテキストが既にあれば取得する。無ければ生成しない。
+    /// <c>StopProcessing</c> のように「まだ一度も実行していない実行主体を無駄に紐づけたくない」
     /// 用途で使う。
     /// </summary>
     public static bool TryGet(
-        Cmdlet cmdlet,
+        object owner,
         [NotNullWhen(true)] out AsyncOperationContext? context)
     {
-        ArgumentNullException.ThrowIfNull(cmdlet);
+        ArgumentNullException.ThrowIfNull(owner);
 
-        return Table.TryGetValue(cmdlet, out context);
+        return Table.TryGetValue(owner, out context);
     }
 
     /// <summary>

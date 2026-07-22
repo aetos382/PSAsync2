@@ -333,7 +333,7 @@ cmdlet インスタンスなので、これを CWT キーにして「無けれ�
 （[§5](#5-キャンセルの現状) の囲み参照）。「利用者にトークンを渡させない」を最も強く実現するのは
 API 表面から生トークンを消すことそのものなので、基底クラス / Source Generator の完成を待たず先行して行った。
 
-**object キー化と `CmdletProvider`（未実装・方針確定）** — 現状 CWT[cmdlet] のキーは `Cmdlet` だが、
+**object キー化と `CmdletProvider`（実装済み）** — 現状 CWT[cmdlet] のキーは `Cmdlet` だが、
 `ConditionalWeakTable` の制約は `where TKey : class` のみで、キーを `object` にできる（過去作
 PowerShell.StorageDevice が「Provider 共用のため `object` 汎用」にした前例あり → [§6](#6-過去作-6-世代の実装比較)）。
 `Cmdlet` を継承しない実行主体である `CmdletProvider` も、`StopProcessing()` を持ち
@@ -344,6 +344,14 @@ override できる。C# の `protected internal` = protected **OR** internal）�
 （`RunAsyncMethod(Cmdlet, …)` と `RunAsyncMethod(CmdletProvider, …)`）で型安全を維持**する。
 ただし Provider には `PipelineStopToken` が無い（`Stopping` プロパティのポーリングのみ）ため、
 Cmdlet の層 1 のような「無設定キャンセル連携」は使えず、Provider では StopProcessing override が必須になる。
+
+> **実装状況**: [AsyncOperationContext](../Sources/PSAsync2/AsyncOperationContext.cs) の内部 CWT を `object` キーにし、
+> [AsyncMethodRunner](../Sources/PSAsync2/AsyncMethodRunner.cs) に `RunAsyncMethod(CmdletProvider, …)` /
+> `StopAsyncMethods(CmdletProvider)`、[CmdletExtensions](../Sources/PSAsync2/CmdletExtensions.cs) に
+> `CmdletProvider.GetCancellationToken()` を追加して型安全を保った（共通ロジックは `object` を受ける private ヘルパーに集約）。
+> `Create` ファクトリは `owner is Cmdlet` のときだけ `PipelineStopToken` を吸収し、`CmdletProvider` はこの経路に乗らない。
+> サンプルは [TestProvider](../Sources/PSAsync2.SampleModule/TestProvider.cs)（`ItemCmdletProvider.GetItem` で配線し
+> `StopProcessing`→`StopAsyncMethods(this)` を必須配線として明示）、検証は [CmdletProviderTests](../Tests/PSAsync2.Tests/CmdletProviderTests.cs)。
 
 - **目標 2: 基底クラス `AsyncCmdlet` / `AsyncPSCmdlet`** — 内部で 8.1 のコンテキストを持ち、
   利用者は `ProcessRecordAsync` を書くだけ。トークンを一切触らないので per-call 誤用が**表現不能**になる。
@@ -413,10 +421,16 @@ Cmdlet の層 1 のような「無設定キャンセル連携」は使えず、P
    `sealed override` にした同期フェーズは基底が握るため、`StopProcessing` の override は net10.0 では
    利用者に開放（PipelineStopToken 自動吸収で不要）、古い環境では基底が担う（`#if !NET10_0_OR_GREATER`）。
    基底クラスの利用は**必須ではなく**、静的 `RunAsyncMethod` を直接呼ぶ道（目標 6）はそのまま残る。
-   なお `CmdletProvider` 対応（§8.3 の object キー化）と Source Generator（下記 5）は引き続き未着手。
-4. `Post` の完了待ち版（`PostAsync`）とキャンセル時の hang 回避を実装し、その上に
+4. ~~`CmdletProvider` 対応（§8.3 の object キー化）。~~ **完了**。内部 CWT を `object` キーにし、
+   `RunAsyncMethod(CmdletProvider, …)` / `StopAsyncMethods(CmdletProvider)` / `CmdletProvider.GetCancellationToken()`
+   を型付きオーバーロードで追加した（共通実装は `object` を受ける private ヘルパーに集約）。`Create` ファクトリは
+   `owner is Cmdlet` のときだけ `PipelineStopToken` を吸収し、Provider はこの経路に乗らないため
+   `StopProcessing`→`StopAsyncMethods(this)` の override が必須になる。サンプルは
+   [TestProvider](../Sources/PSAsync2.SampleModule/TestProvider.cs)、検証は
+   [CmdletProviderTests](../Tests/PSAsync2.Tests/CmdletProviderTests.cs)。
+5. `Post` の完了待ち版（`PostAsync`）とキャンセル時の hang 回避を実装し、その上に
    `WriteProgressAsync` などワーカー直出力 API を載せる（8.4）。CWT コンテキスト層が前提。**未着手**。
-5. Source Generator（目標 4）で配線を自動化する。**未着手**。
+6. Source Generator（目標 4）で配線を自動化する。**未着手**。
 
 Aerie.PowerShell.Async の **Context（cmdlet 寿命）/ Scope（メソッド 1 回）2 層構造**が、
 PSAsync2 の「CTS = cmdlet 寿命 / ポンプ = メソッド 1 回」の分離と綺麗に対応するため、

@@ -1,11 +1,12 @@
 using System;
 using System.Management.Automation;
+using System.Management.Automation.Provider;
 using System.Threading;
 
 namespace PSAsync2;
 
 /// <summary>
-/// <see cref="Cmdlet"/> の停止トークンを取得するための拡張。
+/// <see cref="Cmdlet"/> / <see cref="CmdletProvider"/> の停止トークンを取得するための拡張。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -38,5 +39,26 @@ public static class CmdletExtensions
         ArgumentNullException.ThrowIfNull(cmdlet);
 
         return AsyncOperationContext.GetOrCreate(cmdlet).Token;
+    }
+
+    /// <summary>
+    /// プロバイダー寿命のキャンセルトークンを取得する。<see cref="AsyncMethodRunner.StopAsyncMethods(CmdletProvider)"/>
+    /// 経由の停止が流れ込む統合トークンで、そのトークンが落ちれば進行中・以降の全操作がキャンセルされる。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <see cref="CmdletProvider"/> には <c>PipelineStopToken</c> が無く、エンジンによる自動吸収の経路も無い。
+    /// よってこのトークンを落とすには、Provider が <c>StopProcessing</c> をオーバーライドして
+    /// <see cref="AsyncMethodRunner.StopAsyncMethods(CmdletProvider)"/> を呼ぶ配線が必須になる。
+    /// </para>
+    /// </remarks>
+    /// <param name="provider">対象のプロバイダー。</param>
+    /// <returns>プロバイダー寿命の統合キャンセルトークン。</returns>
+    public static CancellationToken GetCancellationToken(
+        this CmdletProvider provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+
+        return AsyncOperationContext.GetOrCreate(provider).Token;
     }
 }

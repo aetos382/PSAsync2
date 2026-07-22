@@ -1,0 +1,98 @@
+#if NET
+
+using System;
+using System.Management.Automation.Provider;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace PSAsync2.Tests;
+
+// CmdletProvider 対応 (object キー化した CWT と型付きオーバーロード) の検証。
+// Cmdlet 版と同じ寿命所有・リンク結合・StopProcessing 連携が Provider でも成立することを確かめる。
+[TestClass]
+public sealed class CmdletProviderTests
+{
+    [TestMethod]
+    public void 同一プロバイダーには同じコンテキストが返る()
+    {
+        var provider = new ProbeProvider();
+
+        var first = AsyncOperationContext.GetOrCreate(provider);
+        var second = AsyncOperationContext.GetOrCreate(provider);
+
+        Assert.AreSame(first, second);
+    }
+
+    [TestMethod]
+    public void プロバイダーとcmdletは同じCWT上で衝突しない()
+    {
+        var provider = new ProbeProvider();
+        var cmdlet = new ProbeCommand();
+
+        var providerContext = AsyncOperationContext.GetOrCreate(provider);
+        var cmdletContext = AsyncOperationContext.GetOrCreate(cmdlet);
+
+        Assert.AreNotSame(providerContext, cmdletContext);
+    }
+
+    [TestMethod]
+    public void GetCancellationTokenはプロバイダー寿命の統合トークンを返す()
+    {
+        var provider = new ProbeProvider();
+
+        var token = provider.GetCancellationToken();
+
+        Assert.IsFalse(token.IsCancellationRequested);
+
+        AsyncMethodRunner.StopAsyncMethods(provider);
+
+        Assert.IsTrue(token.IsCancellationRequested);
+    }
+
+    [TestMethod]
+    public void StopAsyncMethodsで進行中の操作が中断される()
+    {
+        var provider = new ProbeProvider();
+        var reached = false;
+
+        // Provider には PipelineStopToken が無いため、StopProcessing 相当を別スレッドから発火させる。
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(50, CancellationToken.None);
+            AsyncMethodRunner.StopAsyncMethods(provider);
+        });
+
+        Assert.Throws<OperationCanceledException>(() =>
+        {
+            AsyncMethodRunner.RunAsyncMethod(
+                provider,
+                async ct =>
+                {
+                    await Task.Delay(10_000, ct);
+                    reached = true;
+                });
+        });
+
+        Assert.IsFalse(reached);
+    }
+
+    [TestMethod]
+    public void 未実行プロバイダーへのStopAsyncMethodsは安全に無視される()
+    {
+        var provider = new ProbeProvider();
+
+        AsyncMethodRunner.StopAsyncMethods(provider);
+
+        Assert.IsFalse(AsyncOperationContext.TryGet(provider, out _));
+    }
+
+    private sealed class ProbeProvider : CmdletProvider
+    {
+    }
+
+    private sealed class ProbeCommand : System.Management.Automation.Cmdlet
+    {
+    }
+}
+
+#endif

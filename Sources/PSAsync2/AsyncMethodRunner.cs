@@ -1,5 +1,6 @@
 using System;
 using System.Management.Automation;
+using System.Management.Automation.Provider;
 using System.Threading;
 
 namespace PSAsync2;
@@ -45,13 +46,55 @@ public static class AsyncMethodRunner
         ArgumentNullException.ThrowIfNull(cmdlet);
         ArgumentNullException.ThrowIfNull(method);
 
-        // PS 7.6+ ではエンジン所有の PipelineStopToken を、コンテキスト生成時 (GetOrCreate) に
-        // cmdlet 寿命のキャンセル源へ吸収済み。よってここでは寿命トークン (context.Token) を辿るだけでよい。
-        var context = AsyncOperationContext.GetOrCreate(cmdlet);
+        RunWithOwnerLifetime(cmdlet, method, userToken);
+    }
+
+    /// <summary>
+    /// <paramref name="method"/> を <paramref name="provider"/> の寿命に紐づけて起動し、完了するまで
+    /// 現在のスレッドでメッセージポンプを回す。<see cref="RunAsyncMethod(Cmdlet, Func{CancellationToken, PSTask}, CancellationToken)"/>
+    /// の <see cref="CmdletProvider"/> 版。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <see cref="CmdletProvider"/> には <c>PipelineStopToken</c> が無い (停止は <c>Stopping</c> プロパティの
+    /// ポーリングでのみ観測できる)。よって cmdlet の層 1 のような「無設定キャンセル連携」は使えず、
+    /// Provider では <c>StopProcessing</c> をオーバーライドして <see cref="StopAsyncMethods(CmdletProvider)"/> を
+    /// 呼ぶ配線が<b>必須</b>になる (net10.0 でも同じ)。それ以外の寿命トークン所有・リンク結合の仕組みは
+    /// cmdlet 版と同一である。
+    /// </para>
+    /// </remarks>
+    /// <param name="provider">実行元のプロバイダー。コンテキストのキーになる。</param>
+    /// <param name="method">起動する非同期メソッド。</param>
+    /// <param name="userToken">
+    /// タイムアウト等、利用者が任意に渡す外部トークン。プロバイダー寿命トークンと結合される。
+    /// </param>
+    public static void RunAsyncMethod(
+        CmdletProvider provider,
+        Func<CancellationToken, PSTask> method,
+        CancellationToken userToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        ArgumentNullException.ThrowIfNull(method);
+
+        RunWithOwnerLifetime(provider, method, userToken);
+    }
+
+    /// <summary>
+    /// 実行主体 (<paramref name="owner"/>) 寿命のコンテキストを取得し、その寿命トークンと
+    /// <paramref name="userToken"/> を結合したトークンで <paramref name="method"/> を回す共通実装。
+    /// </summary>
+    private static void RunWithOwnerLifetime(
+        object owner,
+        Func<CancellationToken, PSTask> method,
+        CancellationToken userToken)
+    {
+        // PS 7.6+ の Cmdlet ではエンジン所有の PipelineStopToken を、コンテキスト生成時 (GetOrCreate) に
+        // 寿命のキャンセル源へ吸収済み。よってここでは寿命トークン (context.Token) を辿るだけでよい。
+        var context = AsyncOperationContext.GetOrCreate(owner);
 
         // 寿命トークン (StopProcessing / PipelineStopToken 由来) と利用者トークンを結合する。
         // リンク CTS は寿命トークン側にコールバックを登録するため、レコードごとに Dispose して
-        // cmdlet 寿命の CTS へリスナーが積もらないようにする。
+        // 寿命の CTS へリスナーが積もらないようにする。
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(context.Token, userToken);
 
         RunCore(method, linked.Token);
@@ -95,7 +138,30 @@ public static class AsyncMethodRunner
     {
         ArgumentNullException.ThrowIfNull(cmdlet);
 
-        if (AsyncOperationContext.TryGet(cmdlet, out var context))
+        StopOwner(cmdlet);
+    }
+
+    /// <summary>
+    /// <paramref name="provider"/> に紐づく進行中・以降の全操作をキャンセルする。
+    /// <c>StopProcessing</c> から任意のスレッドで呼び出せる。対応するコンテキストが無ければ何もしない。
+    /// </summary>
+    /// <remarks>
+    /// <see cref="CmdletProvider"/> には <c>PipelineStopToken</c> が無いため、Provider では
+    /// <c>StopProcessing</c> のオーバーライドからこのメソッドを呼ぶのが停止を反映する唯一の経路になる。
+    /// </remarks>
+    /// <param name="provider">キャンセル対象のプロバイダー。</param>
+    public static void StopAsyncMethods(
+        CmdletProvider provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+
+        StopOwner(provider);
+    }
+
+    private static void StopOwner(
+        object owner)
+    {
+        if (AsyncOperationContext.TryGet(owner, out var context))
         {
             context.Cancel();
         }
