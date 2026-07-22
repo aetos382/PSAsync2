@@ -5,7 +5,7 @@ using System.Threading.Tasks;
 
 namespace PSAsync2.SampleModule;
 
-// このサンプルの要点: Cmdlet に IDisposable も CmdletCancellation フィールドも持たせていない。
+// このサンプルの要点: Cmdlet に IDisposable もキャンセル源のフィールドも持たせていない。
 //
 // cmdlet 寿命のキャンセル源は RunAsyncMethod(this, ...) が CWT[cmdlet] のコンテキストとして
 // 自動的に所有する。利用者は寿命トークンを作って持ち回る必要がない。

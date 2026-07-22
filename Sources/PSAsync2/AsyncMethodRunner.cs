@@ -45,13 +45,9 @@ public static class AsyncMethodRunner
         ArgumentNullException.ThrowIfNull(cmdlet);
         ArgumentNullException.ThrowIfNull(method);
 
+        // PS 7.6+ ではエンジン所有の PipelineStopToken を、コンテキスト生成時 (GetOrCreate) に
+        // cmdlet 寿命のキャンセル源へ吸収済み。よってここでは寿命トークン (context.Token) を辿るだけでよい。
         var context = PSTaskContext.GetOrCreate(cmdlet);
-
-#if NET
-        // PS 7.6+ ではエンジン所有の PipelineStopToken を cmdlet 寿命のキャンセル源に吸収させる。
-        // 一度きりの登録なので、レコードを跨いで何度呼んでも二重登録にはならない。
-        context.LinkStopToken(cmdlet.PipelineStopToken);
-#endif
 
         // 寿命トークン (StopProcessing / PipelineStopToken 由来) と利用者トークンを結合する。
         // リンク CTS は寿命トークン側にコールバックを登録するため、レコードごとに Dispose して
