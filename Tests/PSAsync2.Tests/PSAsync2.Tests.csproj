@@ -11,6 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="JetBrains.Annotations" PrivateAssets="all" />
     <ProjectReference Include="..\..\Sources\PSAsync2\PSAsync2.csproj" />
   </ItemGroup>
 
