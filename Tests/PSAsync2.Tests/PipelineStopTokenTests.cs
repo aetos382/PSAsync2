@@ -9,8 +9,9 @@ using System.Threading.Tasks;
 namespace PSAsync2.Tests;
 
 /// <summary>
-/// PS 7.6+ の <see cref="Cmdlet.PipelineStopToken"/> を使えば、StopProcessing を
-/// オーバーライドせず (= IDisposable も基底クラスも無しで) キャンセル連携できることを検証する。
+/// PS 7.6+ では、ライブラリが <see cref="Cmdlet.PipelineStopToken"/> をコンテキストへ自動吸収するため、
+/// 利用者は StopProcessing のオーバーライドも PipelineStopToken の明示的な受け渡しもせず
+/// (= IDisposable も基底クラスも無しで) キャンセル連携できることを検証する。
 /// </summary>
 [TestClass]
 public sealed class PipelineStopTokenTests
@@ -42,6 +43,10 @@ public sealed class PipelineStopTokenTests
         shell.Stop();
 
         Assert.IsTrue(
+            PipelineStopProbeCommand.StopTokenCanBeCanceledAtStart,
+            "ProcessRecord 開始時に PipelineStopToken.CanBeCanceled が false でした。");
+
+        Assert.IsTrue(
             PipelineStopProbeCommand.Canceled.Wait(TimeSpan.FromSeconds(5)),
             "PipelineStopToken がキャンセルされませんでした。");
 
@@ -57,7 +62,8 @@ public sealed class PipelineStopTokenTests
 }
 
 /// <summary>
-/// StopProcessing も IDisposable も実装しない。PipelineStopToken だけでキャンセルを受け取る。
+/// StopProcessing も IDisposable も実装せず、PipelineStopToken を明示的に渡しもしない。
+/// ライブラリが RunAsyncMethod(this, ...) の中で PipelineStopToken を自動吸収してキャンセルを受け取る。
 /// </summary>
 [Cmdlet(VerbsDiagnostic.Test, "PipelineStop")]
 public sealed class PipelineStopProbeCommand : Cmdlet
@@ -66,13 +72,17 @@ public sealed class PipelineStopProbeCommand : Cmdlet
 
     public static readonly ManualResetEventSlim Canceled = new();
 
+    public static bool StopTokenCanBeCanceledAtStart;
+
     /// <inheritdoc />
     protected override void ProcessRecord()
     {
         Started.Reset();
         Canceled.Reset();
 
-        AsyncMethodRunner.RunAsyncMethod(this.ProcessRecordAsync, this.PipelineStopToken);
+        StopTokenCanBeCanceledAtStart = this.PipelineStopToken.CanBeCanceled;
+
+        AsyncMethodRunner.RunAsyncMethod(this, this.ProcessRecordAsync);
     }
 
     private async PSTask ProcessRecordAsync(CancellationToken cancellationToken)

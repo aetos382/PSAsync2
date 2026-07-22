@@ -133,7 +133,7 @@ StopProcessing 連携は利用者に「IDisposable 実装」も「StopProcessing
 
 | 層 | 対象 | 方法 | 状態 |
 |---|---|---|---|
-| 1 | PS 7.6+（`PipelineStopToken` あり / net10.0） | `RunAsyncMethod(this, method, this.PipelineStopToken)` だけ。基底も IDisposable も StopProcessing も不要 | **実証済み**（[PipelineStopTokenTests](../Tests/PSAsync2.Tests/PipelineStopTokenTests.cs)） |
+| 1 | PS 7.6+（`PipelineStopToken` あり / net10.0） | `RunAsyncMethod(this, method)` だけ。ライブラリが `PipelineStopToken` をコンテキストへ自動吸収する。基底も IDisposable も StopProcessing も不要 | **実証済み**（[PipelineStopTokenTests](../Tests/PSAsync2.Tests/PipelineStopTokenTests.cs)） |
 | 2 | 任意の基底クラス | `AsyncCmdlet` / `AsyncPSCmdlet` をオプション提供 | 未実装 |
 | 3 | 古い環境で継承しない人 | Analyzer + CodeFix で StopProcessing 実装を支援 | 未実装 |
 | 4 | 古い環境で継承する人 | `StopProcessing` から `AsyncMethodRunner.StopAsyncMethods(this)` を呼ぶ | 実装済み（[PSTaskContext](../Sources/PSAsync2/PSTaskContext.cs)） |
@@ -146,6 +146,15 @@ StopProcessing 連携は利用者に「IDisposable 実装」も「StopProcessing
 per-call 寿命のトークンを誤って渡す余地もない（§5 の弱点の解消）。`CancellationTokenSource` は
 ファイナライザを持ち、CWT のキー（cmdlet）が GC されればエントリも消えるため、
 `Dispose` は必須ではなく IDisposable の実装は義務付けない。
+
+**PS 7.6+ ではエンジン所有の `PipelineStopToken` をコンテキストへ吸収する。** `RunAsyncMethod(this, …)` は
+net10.0 で `cmdlet.PipelineStopToken` を `PSTaskContext.LinkStopToken`（一度きり登録）でコンテキストの
+CTS に結び付ける。よって停止はコンテキストの**寿命トークン**（`Token`）に反映され、`StopProcessing` の
+オーバーライドも `PipelineStopToken` の明示的な受け渡しも不要になる（利用者コードは古い環境と同じ 1 行）。
+これはワーカースレッドが `PSTaskContext` を辿って `Token` を見る §8.4 の前提でもある。`LinkStopToken` は
+per-record の `CreateLinkedTokenSource` と違い停止トークン側に積むコールバックを cmdlet 寿命で 1 つに保ち、
+その登録は `Dispose` で解除する（`Dispose` はロック外で `CancellationTokenRegistration.Dispose` を呼び、
+進行中の停止コールバックとのデッドロックを避ける）。`userToken` は純粋な外部トークン（タイムアウト等）に戻った。
 
 > **生トークン版 `RunAsyncMethod(method, token)` は `internal`。**
 > 当初これを「手動で寿命管理する利用者向けの escape hatch」として公開していたが、生トークンを
@@ -258,7 +267,7 @@ PSAsync2 は「継続を戻す機構」（ポンプ）で過去作を超え、�
 
 現状 1 本に潰れている `CancellationToken` を、本来の 4 役割に分ける:
 
-1. **StopProcessing 由来の寿命トークン** — コンテキストが所有（新環境は `PipelineStopToken` を包み、旧環境は自前 CTS を StopProcessing で Cancel）。
+1. **StopProcessing 由来の寿命トークン** — コンテキストが所有（新環境は `PipelineStopToken` を `LinkStopToken` で自前 CTS に吸収し、旧環境は `StopAsyncMethods`→`Cancel` で発火）。**実装済み**。
 2. **利用者が `RunAsyncMethod` に渡す外部トークン** — タイムアウト等、任意。
 3. **`ProcessRecordAsync` の引数に現れるトークン** — 1 と 2 の `CreateLinkedTokenSource` 結合。
 4. **ポンプの `Take(ct)` を中断するトークン** — 3 と同じ（どちらの理由で止まってもメインスレッドを解放したい）。
@@ -365,6 +374,9 @@ Cmdlet の層 1 のような「無設定キャンセル連携」は使えず、P
    寿命トークンと `userToken` を `CreateLinkedTokenSource` で結合し、per-record で `using` 破棄する。
    なお `method.Target` 経由ではなく **`Cmdlet` を明示引数で受ける**形にしたため、static メソッドや
    キャプチャ無しラムダでキーを取り違える脆さ（§8.2 の注意）を構造的に回避している。
+   加えて net10.0 では `cmdlet.PipelineStopToken` を `PSTaskContext.LinkStopToken` でコンテキストの CTS に
+   **吸収**するようにした（§8.2-1）。停止が寿命トークン `Token` に反映されるので、利用者は `PipelineStopToken` を
+   明示的に渡さず `RunAsyncMethod(this, method)` の 1 行で済み、§8.4 のワーカー直出力の前提も満たす。
 3. 基底クラス（8.3）で `RunAsyncMethod(this, …)` の `this` 受け渡しを隠蔽し、生トークン版を封じる。**未着手**。
 4. `Post` の完了待ち版（`PostAsync`）とキャンセル時の hang 回避を実装し、その上に
    `WriteProgressAsync` などワーカー直出力 API を載せる（8.4）。CWT コンテキスト層が前提。**未着手**。

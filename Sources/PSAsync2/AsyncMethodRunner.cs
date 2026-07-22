@@ -19,8 +19,14 @@ public static class AsyncMethodRunner
     /// このオーバーロードは <paramref name="cmdlet"/> を <c>ConditionalWeakTable</c>
     /// のキーとする cmdlet 寿命のコンテキストを自動生成し、その寿命トークンと <paramref name="userToken"/> を
     /// <see cref="CancellationTokenSource.CreateLinkedTokenSource(CancellationToken, CancellationToken)"/> で
-    /// 結合したトークンを <paramref name="method"/> に渡す。<c>StopProcessing</c> から
-    /// <see cref="StopAsyncMethods(Cmdlet)"/> を呼べば、進行中のレコードと以降の全レコードが波及してキャンセルされる。
+    /// 結合したトークンを <paramref name="method"/> に渡す。
+    /// </para>
+    /// <para>
+    /// PS 7.6+ (net10.0) では、エンジン所有の <c>PipelineStopToken</c> をコンテキストの
+    /// キャンセル源に自動で吸収させる。よって利用者は <c>StopProcessing</c> のオーバーライドも
+    /// <see cref="StopAsyncMethods(Cmdlet)"/> の呼び出しも不要で、停止はコンテキストの寿命トークンに反映される。
+    /// 古い環境では <c>StopProcessing</c> から <see cref="StopAsyncMethods(Cmdlet)"/> を呼べば、進行中のレコードと
+    /// 以降の全レコードが波及してキャンセルされる。
     /// </para>
     /// <para>
     /// 利用者は寿命トークンを自分で作って持ち回る必要がなく、per-call 寿命のトークンを誤って渡す余地もない。
@@ -41,7 +47,13 @@ public static class AsyncMethodRunner
 
         var context = PSTaskContext.GetOrCreate(cmdlet);
 
-        // 寿命トークン (StopProcessing 由来) と利用者トークンを結合する。
+#if NET
+        // PS 7.6+ ではエンジン所有の PipelineStopToken を cmdlet 寿命のキャンセル源に吸収させる。
+        // 一度きりの登録なので、レコードを跨いで何度呼んでも二重登録にはならない。
+        context.LinkStopToken(cmdlet.PipelineStopToken);
+#endif
+
+        // 寿命トークン (StopProcessing / PipelineStopToken 由来) と利用者トークンを結合する。
         // リンク CTS は寿命トークン側にコールバックを登録するため、レコードごとに Dispose して
         // cmdlet 寿命の CTS へリスナーが積もらないようにする。
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(context.Token, userToken);

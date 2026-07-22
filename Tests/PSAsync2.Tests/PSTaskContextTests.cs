@@ -159,6 +159,64 @@ public sealed class PSTaskContextTests
         Assert.IsFalse(reached);
     }
 
+    [TestMethod]
+    public void LinkStopTokenで寿命トークンがキャンセルされる()
+    {
+        using var stopCts = new CancellationTokenSource();
+        var context = PSTaskContext.GetOrCreate(new ProbeCommand());
+
+        context.LinkStopToken(stopCts.Token);
+
+        Assert.IsFalse(context.Token.IsCancellationRequested);
+
+        stopCts.Cancel();
+
+        Assert.IsTrue(context.Token.IsCancellationRequested);
+    }
+
+    [TestMethod]
+    public void 既にキャンセル済みのトークンをLinkStopTokenすると即座にキャンセルされる()
+    {
+        using var stopCts = new CancellationTokenSource();
+        stopCts.Cancel();
+
+        var context = PSTaskContext.GetOrCreate(new ProbeCommand());
+
+        context.LinkStopToken(stopCts.Token);
+
+        Assert.IsTrue(context.Token.IsCancellationRequested);
+    }
+
+    [TestMethod]
+    public void 既定トークンのLinkStopTokenは無視される()
+    {
+        var context = PSTaskContext.GetOrCreate(new ProbeCommand());
+
+        // CanBeCanceled == false のトークンは登録しない (キャンセル源に影響しない)。
+        context.LinkStopToken(default);
+
+        Assert.IsFalse(context.Token.IsCancellationRequested);
+    }
+
+    [TestMethod]
+    public void LinkStopTokenは二度目以降無視され最初のトークンだけが効く()
+    {
+        using var first = new CancellationTokenSource();
+        using var second = new CancellationTokenSource();
+        var context = PSTaskContext.GetOrCreate(new ProbeCommand());
+
+        context.LinkStopToken(first.Token);
+        context.LinkStopToken(second.Token); // 二度目は無視される
+
+        // 二番目のトークンでは落ちない。
+        second.Cancel();
+        Assert.IsFalse(context.Token.IsCancellationRequested);
+
+        // 最初のトークンでは落ちる。
+        first.Cancel();
+        Assert.IsTrue(context.Token.IsCancellationRequested);
+    }
+
     private sealed class ProbeCommand : Cmdlet
     {
     }
