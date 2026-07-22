@@ -134,7 +134,7 @@ StopProcessing 連携は利用者に「IDisposable 実装」も「StopProcessing
 | 層 | 対象 | 方法 | 状態 |
 |---|---|---|---|
 | 1 | PS 7.6+（`PipelineStopToken` あり / net10.0） | `RunAsyncMethod(this, method)` だけ。ライブラリが `PipelineStopToken` をコンテキストへ自動吸収する。基底も IDisposable も StopProcessing も不要 | **実証済み**（[PipelineStopTokenTests](../Tests/PSAsync2.Tests/PipelineStopTokenTests.cs)） |
-| 2 | 任意の基底クラス | `AsyncCmdlet` / `AsyncPSCmdlet` をオプション提供 | 未実装 |
+| 2 | 任意の基底クラス | `AsyncCmdlet` / `AsyncPSCmdlet` をオプション提供 | **実装済み**（[AsyncCmdlet](../Sources/PSAsync2/AsyncCmdlet.cs) / [AsyncPSCmdlet](../Sources/PSAsync2/AsyncPSCmdlet.cs)） |
 | 3 | 古い環境で継承しない人 | Analyzer + CodeFix で StopProcessing 実装を支援 | 未実装 |
 | 4 | 古い環境で継承する人 | `StopProcessing` から `AsyncMethodRunner.StopAsyncMethods(this)` を呼ぶ | 実装済み（[PSTaskContext](../Sources/PSAsync2/PSTaskContext.cs)） |
 
@@ -377,7 +377,17 @@ Cmdlet の層 1 のような「無設定キャンセル連携」は使えず、P
    加えて net10.0 では `cmdlet.PipelineStopToken` を `PSTaskContext.LinkStopToken` でコンテキストの CTS に
    **吸収**するようにした（§8.2-1）。停止が寿命トークン `Token` に反映されるので、利用者は `PipelineStopToken` を
    明示的に渡さず `RunAsyncMethod(this, method)` の 1 行で済み、§8.4 のワーカー直出力の前提も満たす。
-3. 基底クラス（8.3）で `RunAsyncMethod(this, …)` の `this` 受け渡しを隠蔽し、生トークン版を封じる。**未着手**。
+3. ~~基底クラス（8.3）で `RunAsyncMethod(this, …)` の `this` 受け渡しを隠蔽し、生トークン版を封じる。~~
+   **完了**。`AsyncCmdlet` / `AsyncPSCmdlet` をオプション基底クラスとして追加した。利用者は
+   `BeginProcessingAsync` / `ProcessRecordAsync` / `EndProcessingAsync`（いずれも `async PSTask`）を
+   オーバーライドするだけで、`RunAsyncMethod(this, …)` の配線も古い環境での `StopProcessing` →
+   `StopAsyncMethods(this)` の配線も基底クラスが肩代わりする。トークンは一切露出しないので per-call 誤用が
+   **表現不能**になる。オーバーライドされていないフェーズにはポンプを立てない（型ごとに override 有無を
+   [AsyncCmdletOverrides](../Sources/PSAsync2/AsyncCmdletOverrides.cs) がリフレクションで一度だけ判定・キャッシュ）。
+   `sealed override` にした同期フェーズは基底が握るため、`StopProcessing` の override は net10.0 では
+   利用者に開放（PipelineStopToken 自動吸収で不要）、古い環境では基底が担う（`#if !NET10_0_OR_GREATER`）。
+   基底クラスの利用は**必須ではなく**、静的 `RunAsyncMethod` を直接呼ぶ道（目標 6）はそのまま残る。
+   なお `CmdletProvider` 対応（§8.3 の object キー化）と Source Generator（下記 5）は引き続き未着手。
 4. `Post` の完了待ち版（`PostAsync`）とキャンセル時の hang 回避を実装し、その上に
    `WriteProgressAsync` などワーカー直出力 API を載せる（8.4）。CWT コンテキスト層が前提。**未着手**。
 5. Source Generator（目標 4）で配線を自動化する。**未着手**。
