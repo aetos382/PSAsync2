@@ -24,7 +24,12 @@ public sealed class AsyncOperationContextRaceTests
         context.Cancel();
     }
 
+    // Dispose が Cancel の完了を待って直列化されるまでの実時間は環境依存のため、
+    // 固定の待機時間ではなく完了そのものを待つ。ハング検知用の安全網としてのみ
+    // Timeout を設定する (CooperativeCancellation により testCancellationToken 経由で
+    // キャンセルされる)。
     [TestMethod]
+    [Timeout(30_000, CooperativeCancellation = true)]
     public void Cancel実行中のDisposeはCancel完了を待つ()
     {
         var testCancellationToken = this._testContext.CancellationToken;
@@ -53,14 +58,15 @@ public sealed class AsyncOperationContextRaceTests
         var disposeThread = new Thread(context.Dispose);
         disposeThread.Start();
 
-        // Dispose が Cancel の完了を待って直列化されること。少し待っても
-        // Dispose は返らず、コールバックはまだ完了していないはず。
+        // Dispose が Cancel の完了を待って直列化されること。コールバックは
+        // allowCallbackToFinish 待ちで確実にブロックされているため、この時点で
+        // Dispose が返っていないことは実時間に依存せず成立する。
         Assert.IsFalse(disposeThread.Join(50));
         Assert.IsFalse(callbackCompleted);
 
         // コールバックを解放すると Cancel が完了し、続いて Dispose も完了する。
         allowCallbackToFinish.Set();
-        Assert.IsTrue(disposeThread.Join(TimeSpan.FromSeconds(5)));
+        Task.Run(disposeThread.Join).Wait(testCancellationToken);
         Assert.IsTrue(callbackCompleted);
 
         worker.GetAwaiter().GetResult();

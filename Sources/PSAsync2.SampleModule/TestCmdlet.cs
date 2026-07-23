@@ -43,7 +43,7 @@ public sealed class TestCmdlet : Cmdlet
 
         this.WriteObject($"Task.Run の後: ThreadId={Environment.CurrentManagedThreadId}");
 
-        await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
+        await Task.Delay(TimeSpan.Zero, cancellationToken);
 
         this.WriteObject($"Task.Delay の後: ThreadId={Environment.CurrentManagedThreadId}");
 

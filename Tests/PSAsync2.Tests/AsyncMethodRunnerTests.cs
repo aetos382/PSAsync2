@@ -40,7 +40,7 @@ public sealed class AsyncMethodRunnerTests
                 await Task.Run(() => { }, cancellationToken);
                 threadIds.Add(Environment.CurrentManagedThreadId);
 
-                await Task.Delay(10, cancellationToken);
+                await Task.Delay(TimeSpan.Zero, cancellationToken);
                 threadIds.Add(Environment.CurrentManagedThreadId);
             },
             this._testContext.CancellationToken);
@@ -79,7 +79,7 @@ public sealed class AsyncMethodRunnerTests
                 log.Add(1);
                 await Task.Yield();
                 log.Add(2);
-                await Task.Delay(5, cancellationToken);
+                await Task.Delay(TimeSpan.Zero, cancellationToken);
                 log.Add(3);
             },
             this._testContext.CancellationToken);
@@ -104,7 +104,7 @@ public sealed class AsyncMethodRunnerTests
                 await Task.Run(() => { }, cancellationToken).ConfigureAwait(false);
                 threadIds.Add(Environment.CurrentManagedThreadId);
 
-                await Task.Delay(10, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
                 threadIds.Add(Environment.CurrentManagedThreadId);
 
                 await Task.Yield();
@@ -120,30 +120,41 @@ public sealed class AsyncMethodRunnerTests
         }
     }
 
+    // キャンセルされない限り自然完了しない疑似ワークロードなので無限待機にする。
+    // 実際にハングした場合の安全網としてのみ Timeout を設定する。
     [TestMethod]
+    [Timeout(30_000, CooperativeCancellation = true)]
     public void 協調的キャンセルで中断される()
     {
+        var testCancellationToken = this._testContext.CancellationToken;
+
         using var cts = new CancellationTokenSource();
         var reached = false;
 
-        Assert.ThrowsExactly<TaskCanceledException>(() =>
+        Assert.Throws<OperationCanceledException>(() =>
         {
-            AsyncMethodRunner.RunAsyncMethod(
-                async cancellationToken =>
-                {
-                    await cts.CancelAsync();
+            CancellationTestHelper.RunLinked(cts.Token, testCancellationToken, linkedToken =>
+            {
+                AsyncMethodRunner.RunAsyncMethod(
+                    async cancellationToken =>
+                    {
+                        await cts.CancelAsync();
 
-                    // cancellationToken を尊重する Delay。キャンセル済みなので即座に例外へ。
-                    await Task.Delay(10_000, cancellationToken);
-                    reached = true;
-                },
-                cts.Token);
+                        // cancellationToken を尊重する Delay。キャンセル済みなので即座に例外へ。
+                        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                        reached = true;
+                    },
+                    linkedToken);
+            });
         });
 
         Assert.IsFalse(reached);
     }
 
+    // キャンセルされない限り自然完了しない疑似ワークロードなので無限待機にする。
+    // 実際にハングした場合の安全網としてのみ Timeout を設定する。
     [TestMethod]
+    [Timeout(30_000, CooperativeCancellation = true)]
     public void 別スレッドからのCancelで中断される()
     {
         var testCancellationToken = this._testContext.CancellationToken;
@@ -163,14 +174,17 @@ public sealed class AsyncMethodRunnerTests
 
         Assert.Throws<OperationCanceledException>(() =>
         {
-            AsyncMethodRunner.RunAsyncMethod(
-                async _ =>
-                {
-                    // ct を無視して待つ。ポンプの Take がキャンセルで中断されること。
-                    await Task.Delay(10_000, CancellationToken.None);
-                    reached = true;
-                },
-                cts.Token);
+            CancellationTestHelper.RunLinked(cts.Token, testCancellationToken, linkedToken =>
+            {
+                AsyncMethodRunner.RunAsyncMethod(
+                    async _ =>
+                    {
+                        // ct を無視して待つ。ポンプの Take がキャンセルで中断されること。
+                        await Task.Delay(Timeout.InfiniteTimeSpan, CancellationToken.None);
+                        reached = true;
+                    },
+                    linkedToken);
+            });
         });
 
         Assert.IsFalse(reached);

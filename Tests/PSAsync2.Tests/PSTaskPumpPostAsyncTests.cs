@@ -110,7 +110,11 @@ public sealed class PSTaskPumpPostAsyncTests
         Assert.AreEqual("boom", captured.Message);
     }
 
+    // 本来 Dispose で即座に叩き起こされるはずの Wait が本当にハングした場合の
+    // 安全網としてのみ Timeout を設定する (CooperativeCancellation により
+    // testCancellationToken 経由でキャンセルされ、Wait が例外を投げて失敗になる)。
     [TestMethod]
+    [Timeout(30_000, CooperativeCancellation = true)]
     public void ポンプ破棄後のPostAsyncはキャンセルされてhangしない()
     {
         var testCancellationToken = this._testContext.CancellationToken;
@@ -121,7 +125,7 @@ public sealed class PSTaskPumpPostAsyncTests
         // ポンプを回さずに破棄する。積まれた作業は実行されないまま叩き起こされるべき。
         pump.Dispose();
 
-        var ex = Assert.ThrowsExactly<AggregateException>(() => pumpPostTask.Wait(5000, testCancellationToken));
+        var ex = Assert.ThrowsExactly<AggregateException>(() => pumpPostTask.Wait(testCancellationToken));
         Assert.IsInstanceOfType<OperationCanceledException>(ex.InnerException);
         Assert.IsTrue(pumpPostTask.IsCanceled);
     }

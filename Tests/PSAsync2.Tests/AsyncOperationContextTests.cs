@@ -78,7 +78,10 @@ public sealed class AsyncOperationContextTests
         Assert.IsFalse(AsyncOperationContext.TryGet(cmdlet, out _));
     }
 
+    // キャンセルされない限り自然完了しない疑似ワークロードなので無限待機にする。
+    // 実際にハングした場合の安全網としてのみ Timeout を設定する。
     [TestMethod]
+    [Timeout(30_000, CooperativeCancellation = true)]
     public void StopAsyncMethodsで進行中のレコードが中断される()
     {
         var testCancellationToken = this._testContext.CancellationToken;
@@ -102,7 +105,7 @@ public sealed class AsyncOperationContextTests
                 async cancellationToken =>
                 {
                     // 寿命トークンが結合されているので、StopAsyncMethods で ct が発火する。
-                    await Task.Delay(10_000, cancellationToken);
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
                     reached = true;
                 },
                 testCancellationToken);
@@ -111,7 +114,10 @@ public sealed class AsyncOperationContextTests
         Assert.IsFalse(reached);
     }
 
+    // キャンセルされない限り自然完了しない疑似ワークロードなので無限待機にする。
+    // 実際にハングした場合の安全網としてのみ Timeout を設定する。
     [TestMethod]
+    [Timeout(30_000, CooperativeCancellation = true)]
     public void ユーザートークンでも進行中のレコードが中断される()
     {
         var testCancellationToken = this._testContext.CancellationToken;
@@ -130,21 +136,27 @@ public sealed class AsyncOperationContextTests
 
         Assert.Throws<OperationCanceledException>(() =>
         {
-            AsyncMethodRunner.RunAsyncMethod(
-                cmdlet,
-                async cancellationToken =>
-                {
-                    // 寿命トークンと結合されたユーザートークンでも中断できること。
-                    await Task.Delay(10_000, cancellationToken);
-                    reached = true;
-                },
-                userCts.Token);
+            CancellationTestHelper.RunLinked(userCts.Token, testCancellationToken, linkedToken =>
+            {
+                AsyncMethodRunner.RunAsyncMethod(
+                    cmdlet,
+                    async cancellationToken =>
+                    {
+                        // 寿命トークンと結合されたユーザートークンでも中断できること。
+                        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                        reached = true;
+                    },
+                    linkedToken);
+            });
         });
 
         Assert.IsFalse(reached);
     }
 
+    // キャンセルされない限り自然完了しない疑似ワークロードなので無限待機にする。
+    // 実際にハングした場合の安全網としてのみ Timeout を設定する。
     [TestMethod]
+    [Timeout(30_000, CooperativeCancellation = true)]
     public void 一度キャンセルすると以降のレコードも即座に中断される()
     {
         var cmdlet = new ProbeCommand();
@@ -164,7 +176,7 @@ public sealed class AsyncOperationContextTests
                 cmdlet,
                 async cancellationToken =>
                 {
-                    await Task.Delay(10_000, cancellationToken);
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
                     reached = true;
                 },
                 this._testContext.CancellationToken);
@@ -229,9 +241,9 @@ public sealed class AsyncOperationContextTests
 
         var result = AsyncMethodRunner.RunAsyncMethod(
             cmdlet,
-            async cancellationToken =>
+            async _ =>
             {
-                await Task.Delay(10, cancellationToken);
+                await Task.Yield();
                 return 42;
             },
             this._testContext.CancellationToken);
@@ -257,7 +269,10 @@ public sealed class AsyncOperationContextTests
         });
     }
 
+    // キャンセルされない限り自然完了しない疑似ワークロードなので無限待機にする。
+    // 実際にハングした場合の安全網としてのみ Timeout を設定する。
     [TestMethod]
+    [Timeout(30_000, CooperativeCancellation = true)]
     public void 値を返すRunAsyncMethodでも進行中のレコードが中断される()
     {
         var testCancellationToken = this._testContext.CancellationToken;
@@ -278,7 +293,7 @@ public sealed class AsyncOperationContextTests
                 cmdlet,
                 async cancellationToken =>
                 {
-                    await Task.Delay(10_000, cancellationToken);
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
                     return 1;
                 },
                 testCancellationToken);
