@@ -1,5 +1,3 @@
-#if NET
-
 using System;
 using System.Management.Automation.Provider;
 using System.Threading;
@@ -154,5 +152,3 @@ public sealed class CmdletProviderTests
 
     private readonly TestContext _testContext;
 }
-
-#endif

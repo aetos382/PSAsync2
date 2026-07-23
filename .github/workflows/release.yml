@@ -26,16 +26,16 @@ env:
 
 jobs:
   release:
-    # net481 のテストは Windows PowerShell 5.1 ランタイムに依存するため Windows ランナーで実行する
-    runs-on: windows-latest
+    # ビルドに Windows 専用ランタイム依存が無いため Linux ランナーで実行する
+    runs-on: ubuntu-slim
 
     steps:
       - name: Validate version input
         run: |
-          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$') {
-            Write-Error "version の形式が不正です(例: 1.2.3, 1.2.3-rc.1): $env:VERSION"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "version の形式が不正です(例: 1.2.3, 1.2.3-rc.1): $VERSION" >&2
             exit 1
-          }
+          fi
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

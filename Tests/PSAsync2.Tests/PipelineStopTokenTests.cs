@@ -1,5 +1,3 @@
-#if NET
-
 using System;
 using System.Management.Automation;
 using System.Management.Automation.Runspaces;
@@ -120,5 +118,3 @@ public sealed class PipelineStopProbeCommand : Cmdlet
         }
     }
 }
-
-#endif

@@ -2,12 +2,8 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFrameworks>net10.0;net481</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(TargetFramework)' == 'net481'">
-    <UsePolyfills>true</UsePolyfills>
   </PropertyGroup>
 
   <ItemGroup>
@@ -26,17 +22,9 @@
                       ReferenceOutputAssembly="false" />
   </ItemGroup>
 
-  <!-- E2E テストで PowerShell.Create() を使うためランタイム込みで参照する (net10.0 のみ) -->
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+  <!-- E2E テストで PowerShell.Create() を使うためランタイム込みで参照する -->
+  <ItemGroup>
     <PackageReference Include="System.Management.Automation" />
-  </ItemGroup>
-
-  <!-- 新 RunAsyncMethod(Cmdlet, ...) オーバーロードの解決に Cmdlet 型のメタデータが要る。
-       net481 では参照アセンブリのみ (ランタイムは除外) を参照する。 -->
-  <ItemGroup Condition="'$(TargetFramework)' == 'net481'">
-    <PackageReference Include="Microsoft.PowerShell.5.1.ReferenceAssemblies">
-      <ExcludeAssets>runtime</ExcludeAssets>
-    </PackageReference>
   </ItemGroup>
 
 </Project>

@@ -1,5 +1,3 @@
-#if NET
-
 using System;
 using System.Management.Automation;
 using System.Threading;
@@ -301,5 +299,3 @@ public sealed class AsyncOperationContextTests
 
     private readonly TestContext _testContext;
 }
-
-#endif

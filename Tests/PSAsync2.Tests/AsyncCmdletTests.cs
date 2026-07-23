@@ -1,5 +1,3 @@
-#if NET
-
 using System;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -229,5 +227,3 @@ internal sealed class DisposeProbeCommand :
 }
 
 #pragma warning restore
-
-#endif

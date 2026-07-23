@@ -21,8 +21,8 @@ env:
 
 jobs:
   build-and-test:
-    # net481 のテストは Windows PowerShell 5.1 ランタイムに依存するため Windows ランナーで実行する
-    runs-on: windows-latest
+    # PSAsync2.Tests は net10.0 単一ターゲット化し、Windows 専用ランタイム依存が無くなったため Linux ランナーで実行する
+    runs-on: ubuntu-slim
 
     steps:
       - name: Checkout
@@ -67,9 +67,7 @@ jobs:
 
       - name: Append coverage summary to job summary
         if: always() && hashFiles('artifacts/log/coveragereport/SummaryGithub.md') != ''
-        run: >-
-          Get-Content -Path artifacts/log/coveragereport/SummaryGithub.md -Raw |
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY
+        run: cat artifacts/log/coveragereport/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload nupkg artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

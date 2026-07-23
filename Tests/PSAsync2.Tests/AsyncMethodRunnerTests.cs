@@ -131,11 +131,7 @@ public sealed class AsyncMethodRunnerTests
             AsyncMethodRunner.RunAsyncMethod(
                 async cancellationToken =>
                 {
-#if NET8_0_OR_GREATER
                     await cts.CancelAsync();
-#else
-                    cts.Cancel();
-#endif
 
                     // cancellationToken を尊重する Delay。キャンセル済みなので即座に例外へ。
                     await Task.Delay(10_000, cancellationToken);
@@ -161,11 +157,7 @@ public sealed class AsyncMethodRunnerTests
             async () =>
             {
                 await Task.Delay(50, CancellationToken.None).ConfigureAwait(false);
-#if NET8_0_OR_GREATER
                 await cts.CancelAsync().ConfigureAwait(false);
-#else
-                cts.Cancel();
-#endif
             },
             testCancellationToken);
 
