@@ -11,5 +11,6 @@ launchSettings.json
 *.binlog
 
 .vs/
+.idea/
 
 [Tt]emp/
