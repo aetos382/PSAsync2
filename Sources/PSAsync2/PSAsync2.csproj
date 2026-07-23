@@ -40,11 +40,6 @@
     <PackageReference Include="System.Threading.Tasks.Extensions" />
   </ItemGroup>
 
-  <ItemGroup>
-    <PackageReference Include="JetBrains.Annotations" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.CodeAnalysis.ResxSourceGenerator" PrivateAssets="all" />
-  </ItemGroup>
-
   <!--
     自作の Roslyn コンポーネントを PSAsync2 から参照する。
     - Analyzers はドッグフーディング（PSAsync2 自身の解析）も兼ねて Analyzer として適用する。
