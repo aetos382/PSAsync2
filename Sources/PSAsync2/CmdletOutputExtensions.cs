@@ -177,6 +177,144 @@ public static class CmdletOutputExtensions
     }
 
     /// <summary>
+    /// メインスレッドで <see cref="Cmdlet.ShouldProcess(string)"/> を実行し、その結果を待つ。
+    /// </summary>
+    /// <param name="cmdlet">確認元の cmdlet。</param>
+    /// <param name="target">操作の対象を説明する文字列。</param>
+    /// <param name="cancellationToken">確認をキャンセルするトークン。</param>
+    /// <returns>操作を続行すべきなら <c>true</c> を表す結果。</returns>
+    public static Task<ShouldProcessResult> ShouldProcessAsync(
+        this Cmdlet cmdlet,
+        string target,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(cmdlet);
+
+        return PostToPump(
+            cmdlet,
+            () =>
+            {
+                var shouldProcess = cmdlet.ShouldProcess(target);
+                return new ShouldProcessResult(shouldProcess, ShouldProcessReason.None);
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// メインスレッドで <see cref="Cmdlet.ShouldProcess(string, string)"/> を実行し、その結果を待つ。
+    /// </summary>
+    /// <param name="cmdlet">確認元の cmdlet。</param>
+    /// <param name="target">操作の対象を説明する文字列。</param>
+    /// <param name="action">実行される操作を説明する文字列。</param>
+    /// <param name="cancellationToken">確認をキャンセルするトークン。</param>
+    /// <returns>操作を続行すべきなら <c>true</c> を表す結果。</returns>
+    public static Task<ShouldProcessResult> ShouldProcessAsync(
+        this Cmdlet cmdlet,
+        string target,
+        string action,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(cmdlet);
+
+        return PostToPump(
+            cmdlet,
+            () =>
+            {
+                var shouldProcess = cmdlet.ShouldProcess(target, action);
+                return new ShouldProcessResult(shouldProcess, ShouldProcessReason.None);
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// メインスレッドで <see cref="Cmdlet.ShouldProcess(string, string, string)"/> を実行し、その結果を待つ。
+    /// </summary>
+    /// <param name="cmdlet">確認元の cmdlet。</param>
+    /// <param name="verboseDescription">操作を説明する詳細な文字列。</param>
+    /// <param name="verboseWarning">確認のために表示する警告文字列。</param>
+    /// <param name="caption">確認ダイアログのキャプション。</param>
+    /// <param name="cancellationToken">確認をキャンセルするトークン。</param>
+    /// <returns>操作を続行すべきなら <c>true</c> を表す結果。</returns>
+    public static Task<ShouldProcessResult> ShouldProcessAsync(
+        this Cmdlet cmdlet,
+        string verboseDescription,
+        string verboseWarning,
+        string caption,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(cmdlet);
+
+        return PostToPump(
+            cmdlet,
+            () =>
+            {
+                var shouldProcess = cmdlet.ShouldProcess(verboseDescription, verboseWarning, caption, out var reason);
+                return new ShouldProcessResult(shouldProcess, reason);
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// メインスレッドで <see cref="Cmdlet.ShouldContinue(string, string)"/> を実行し、その結果を待つ。
+    /// </summary>
+    /// <param name="cmdlet">確認元の cmdlet。</param>
+    /// <param name="query">ユーザーへの問い合わせ文字列。</param>
+    /// <param name="caption">確認ダイアログのキャプション。</param>
+    /// <param name="cancellationToken">確認をキャンセルするトークン。</param>
+    /// <returns>操作を続行すべきなら <c>true</c>。</returns>
+    public static Task<bool> ShouldContinueAsync(
+        this Cmdlet cmdlet,
+        string query,
+        string caption,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(cmdlet);
+
+        return PostToPump(cmdlet, () => cmdlet.ShouldContinue(query, caption), cancellationToken);
+    }
+
+    /// <summary>
+    /// メインスレッドで <see cref="Cmdlet.ShouldContinue(string, string, ref bool, ref bool)"/> を実行し、
+    /// その結果を待つ。「すべてにはい」「すべていいえ」の状態は <paramref name="context"/> に引き継がれる。
+    /// </summary>
+    /// <remarks>
+    /// 複数項目をループで処理する場合、<paramref name="context"/> をループの外で 1 つ生成して各呼び出しに
+    /// 渡し回すことで、ユーザーの「すべてに適用」選択を項目間で引き継げる。
+    /// </remarks>
+    /// <param name="cmdlet">確認元の cmdlet。</param>
+    /// <param name="query">ユーザーへの問い合わせ文字列。</param>
+    /// <param name="caption">確認ダイアログのキャプション。</param>
+    /// <param name="context">「すべてにはい」「すべていいえ」の状態を保持する入れ物。</param>
+    /// <param name="cancellationToken">確認をキャンセルするトークン。</param>
+    /// <returns>操作を続行すべきなら <c>true</c>。</returns>
+    public static Task<bool> ShouldContinueAsync(
+        this Cmdlet cmdlet,
+        string query,
+        string caption,
+        ShouldContinueContext context,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(cmdlet);
+        ArgumentNullException.ThrowIfNull(context);
+
+        return PostToPump(
+            cmdlet,
+            () =>
+            {
+                var yesToAll = context.YesToAll;
+                var noToAll = context.NoToAll;
+
+                var shouldContinue = cmdlet.ShouldContinue(query, caption, ref yesToAll, ref noToAll);
+
+                context.YesToAll = yesToAll;
+                context.NoToAll = noToAll;
+
+                return shouldContinue;
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
     /// <paramref name="owner"/> に紐づく現在アクティブなポンプへ <paramref name="action"/> を渡し、
     /// その完了を待つタスクを返す。ポンプが動いていなければ <see cref="InvalidOperationException"/> を投げる。
     /// </summary>
@@ -185,12 +323,34 @@ public static class CmdletOutputExtensions
         Action action,
         CancellationToken cancellationToken)
     {
+        return GetActivePump(owner).PostAsync(action, cancellationToken);
+    }
+
+    /// <summary>
+    /// <paramref name="owner"/> に紐づく現在アクティブなポンプへ <paramref name="function"/> を渡し、
+    /// その結果を待つタスクを返す。ポンプが動いていなければ <see cref="InvalidOperationException"/> を投げる。
+    /// </summary>
+    private static Task<T> PostToPump<T>(
+        object owner,
+        Func<T> function,
+        CancellationToken cancellationToken)
+    {
+        return GetActivePump(owner).PostAsync(function, cancellationToken);
+    }
+
+    /// <summary>
+    /// <paramref name="owner"/> に紐づく現在アクティブなポンプを取得する。ポンプが動いていなければ
+    /// <see cref="InvalidOperationException"/> を投げる。
+    /// </summary>
+    private static PSTaskPump GetActivePump(
+        object owner)
+    {
         if (!AsyncOperationContext.TryGet(owner, out var context) || !context.TryGetActivePump(out var pump))
         {
             throw new InvalidOperationException(
                 "非同期の出力 API は RunAsyncMethod の実行中 (ポンプが動作中) にのみ呼び出せます。");
         }
 
-        return pump.PostAsync(action, cancellationToken);
+        return pump;
     }
 }

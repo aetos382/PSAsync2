@@ -65,6 +65,75 @@ public sealed class WorkerOutputTests
     }
 
     [TestMethod]
+    public void ワーカーからのShouldProcessAsyncがWhatIfで拒否される()
+    {
+        var iss = InitialSessionState.CreateDefault2();
+
+        iss.Commands.Add(new SessionStateCmdletEntry(
+            "Test-WorkerShouldProcess",
+            typeof(WorkerShouldProcessProbeCommand),
+            helpFileName: null));
+
+        Collection<PSObject> results;
+
+        using (var runspace = RunspaceFactory.CreateRunspace(iss))
+        {
+            runspace.Open();
+
+            using var shell = PowerShell.Create();
+            shell.Runspace = runspace;
+            shell.AddCommand("Test-WorkerShouldProcess").AddParameter("WhatIf");
+
+            results = shell.Invoke();
+
+            Assert.IsFalse(shell.HadErrors, "cmdlet 実行中にエラーが発生しました。");
+        }
+
+        var result = results
+            .Select(static o => o.BaseObject)
+            .OfType<ShouldProcessResult>()
+            .Single();
+
+        Assert.IsFalse(result.ShouldProcess, "-WhatIf 指定時に ShouldProcessAsync が続行を許可しました。");
+        Assert.AreEqual(ShouldProcessReason.WhatIf, result.Reason, "拒否理由が WhatIf ではありません。");
+    }
+
+    [TestMethod]
+    public void ワーカーからのShouldContinueAsyncがYesToAllを項目間で引き継ぐ()
+    {
+        var iss = InitialSessionState.CreateDefault2();
+
+        iss.Commands.Add(new SessionStateCmdletEntry(
+            "Test-WorkerShouldContinue",
+            typeof(WorkerShouldContinueProbeCommand),
+            helpFileName: null));
+
+        Collection<PSObject> results;
+
+        using (var runspace = RunspaceFactory.CreateRunspace(iss))
+        {
+            runspace.Open();
+
+            using var shell = PowerShell.Create();
+            shell.Runspace = runspace;
+            shell.AddCommand("Test-WorkerShouldContinue");
+
+            results = shell.Invoke();
+
+            Assert.IsFalse(shell.HadErrors, "cmdlet 実行中にエラーが発生しました。");
+        }
+
+        var answers = results
+            .Select(static o => o.BaseObject)
+            .OfType<bool>()
+            .ToList();
+
+        // YesToAll を立てた context を渡し回しているので、ホスト対話なしで全項目が続行される。
+        Assert.HasCount(WorkerShouldContinueProbeCommand.Items, answers);
+        Assert.IsTrue(answers.All(static a => a), "YesToAll の状態が項目間で引き継がれていません。");
+    }
+
+    [TestMethod]
     public void ワーカーからのWriteInformationAsyncが情報ストリームに届く()
     {
         var iss = InitialSessionState.CreateDefault2();
@@ -178,6 +247,87 @@ public sealed class WorkerOutputProbeCommand :
                 cancellationToken));
 
         await Task.WhenAll(workers);
+    }
+}
+
+/// <summary>
+/// ワーカースレッドから <see cref="CmdletOutputExtensions.ShouldProcessAsync(Cmdlet, string, string, string, CancellationToken)"/>
+/// を呼び、その結果 (<see cref="ShouldProcessResult"/>) をパイプラインへ出力する検証用 cmdlet。
+/// <c>-WhatIf</c> 付きで呼ぶと続行が拒否され、理由が <see cref="ShouldProcessReason.WhatIf"/> になることを検証する。
+/// </summary>
+[Cmdlet(VerbsDiagnostic.Test, "WorkerShouldProcess", SupportsShouldProcess = true)]
+public sealed class WorkerShouldProcessProbeCommand :
+    Cmdlet
+{
+    /// <inheritdoc />
+    protected override void ProcessRecord()
+    {
+        this.RunAsyncMethod(this.ProcessRecordAsync);
+    }
+
+    private async PSTask ProcessRecordAsync(
+        CancellationToken cancellationToken)
+    {
+        var result = await Task.Run(
+            async () => await this.ShouldProcessAsync(
+                "対象アイテム",
+                "警告",
+                "確認",
+                cancellationToken),
+            cancellationToken);
+
+        // 元スレッド保証があるので、await の継続 (メインスレッド) からそのまま WriteObject できる。
+        this.WriteObject(result);
+    }
+}
+
+/// <summary>
+/// ワーカースレッドから複数項目に対して
+/// <see cref="CmdletOutputExtensions.ShouldContinueAsync(Cmdlet, string, string, ShouldContinueContext, CancellationToken)"/>
+/// を呼ぶ検証用 cmdlet。<see cref="ShouldContinueContext.YesToAll"/> を事前に立てた context を渡し回すことで、
+/// ホスト対話なしで全項目が続行される (「すべてにはい」の状態が項目間で引き継がれる) ことを検証する。
+/// </summary>
+[Cmdlet(VerbsDiagnostic.Test, "WorkerShouldContinue")]
+public sealed class WorkerShouldContinueProbeCommand :
+    Cmdlet
+{
+    public const int Items = 4;
+
+    /// <inheritdoc />
+    protected override void ProcessRecord()
+    {
+        this.RunAsyncMethod(this.ProcessRecordAsync);
+    }
+
+    private async PSTask ProcessRecordAsync(
+        CancellationToken cancellationToken)
+    {
+        // YesToAll を立てておけば ShouldContinue はホストに問い合わせず即座に true を返す。
+        // これにより非対話の runspace でも「続行が引き継がれる」ことを検証できる。
+        var context = new ShouldContinueContext { YesToAll = true };
+
+        var answers = await Task.Run(
+            async () =>
+            {
+                var results = new bool[Items];
+
+                for (var i = 0; i < Items; i++)
+                {
+                    results[i] = await this.ShouldContinueAsync(
+                        $"項目 {i} を続行しますか?",
+                        "確認",
+                        context,
+                        cancellationToken);
+                }
+
+                return results;
+            },
+            cancellationToken);
+
+        foreach (var answer in answers)
+        {
+            this.WriteObject(answer);
+        }
     }
 }
 

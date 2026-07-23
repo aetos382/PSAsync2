@@ -71,9 +71,11 @@ ProcessRecord (メインスレッド, PowerShell が呼ぶ)
 - `Install()` — 現在のスレッドをポンプスレッドとして登録。ネスト実行は例外で拒否。
 - `Post(Action)` — 継続をキュー（`BlockingCollection<Action>`）へ積む。**任意のスレッドから安全**。
   破棄後に遅れて届いた継続は握り潰す（キャンセル後のバックグラウンド処理対策）。
-- `PostAsync(Action, ct)` — Post したアクションがメインで実行し終わるのを待てる `Task` を返す
+- `PostAsync(Action, ct)` / `PostAsync<T>(Func<T>, ct)` — Post したアクションがメインで実行し終わるのを待てる
+  `Task` / `Task<T>` を返す（`Action` 版は `VoidResult` を返す `Func` として `PostAsync<T>` に集約）
   ([§8.4](#84-ワーカースレッド直からの出力-apiwriteprogressasync-等実装済み))。投入済み未実行の作業を追跡し、
-  ポンプ破棄・キャンセル時に `OperationCanceledException` で叩き起こしてワーカーの hang を防ぐ。
+  ポンプ破棄・キャンセル時に `OperationCanceledException` で叩き起こしてワーカーの hang を防ぐ。戻り値版は
+  `ShouldProcessAsync` / `ShouldContinueAsync` のようにメインスレッドで判定した結果をワーカーへ返す用途に使う。
 - `Run(isCompleted, ct)` — `isCompleted()` が真になるまでキューを消費し続ける。
   `ct` がシグナルされると `Take(ct)` が中断され、残キューを可能な限り捌いてから
   `OperationCanceledException` を送出する。
@@ -442,13 +444,18 @@ Cmdlet の層 1 のような「無設定キャンセル連携」は使えず、P
 > **実装状況**: [PSTaskPump.PostAsync](../Sources/PSAsync2/PSTaskPump.cs) と
 > [PumpWorkItem](../Sources/PSAsync2/PumpWorkItem.cs)、[CmdletOutputExtensions](../Sources/PSAsync2/CmdletOutputExtensions.cs)
 > （`WriteObjectAsync` / `WriteProgressAsync` / `WriteWarningAsync` / `WriteVerboseAsync` /
-> `WriteDebugAsync` / `WriteErrorAsync`）を実装済み。ポンプは
+> `WriteDebugAsync` / `WriteErrorAsync` / `WriteInformationAsync`、および結果を返す
+> `ShouldProcessAsync` / `ShouldContinueAsync`）を実装済み。ポンプは
 > [AsyncOperationContext](../Sources/PSAsync2/AsyncOperationContext.cs) の `AttachPump` /
 > `DetachPump` / `TryGetActivePump` でフェーズ 1 回ごとにコンテキストへ結び付き、ワーカーは
-> `TryGet(owner)` → `TryGetActivePump` でポンプを引く。サンプルは
+> `TryGet(owner)` → `TryGetActivePump` でポンプを引く。`ShouldProcessAsync` / `ShouldContinueAsync` は
+> メインスレッドでユーザー確認の結果を得てワーカーへ返す必要があるため、戻り値版 `PostAsync<T>` に乗る。
+> `out ShouldProcessReason` は `async` ラムダで捕捉できないため結果を [ShouldProcessResult](../Sources/PSAsync2/ShouldProcessResult.cs)
+> に束ね（`bool` へ暗黙変換）、`ref bool yesToAll/noToAll` は複数呼び出しをまたいで保持する
+> [ShouldContinueContext](../Sources/PSAsync2/ShouldContinueContext.cs) に置き換える。サンプルは
 > [TestParallelProgressCmdlet](../Sources/PSAsync2.SampleModule/TestParallelProgressCmdlet.cs)、
 > 検証は [PSTaskPumpPostAsyncTests](../Tests/PSAsync2.Tests/PSTaskPumpPostAsyncTests.cs)（ポンプ単体）と
-> [WorkerOutputTests](../Tests/PSAsync2.Tests/WorkerOutputTests.cs)（E2E, 並行 fan-out）。
+> [WorkerOutputTests](../Tests/PSAsync2.Tests/WorkerOutputTests.cs)（E2E, 並行 fan-out ＋ ShouldProcess/Continue）。
 
 `await` の継続経由でメインスレッドに戻ってから同期 `WriteObject` を呼ぶ「素朴なケース」は、
 [§4 の元スレッド保証](#4-際立った設計特性)でそのまま安全に動く。ここに Async 版の出力 API は要らない。

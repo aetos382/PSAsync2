@@ -47,6 +47,40 @@ public sealed class PSTaskPumpPostAsyncTests
     }
 
     [TestMethod]
+    public void 結果値を返すPostAsyncがメインスレッドの戻り値をワーカーへ返す()
+    {
+        var mainThreadId = Environment.CurrentManagedThreadId;
+        var results = new List<int>();
+
+        AsyncMethodRunner.RunAsyncMethod(
+            async cancellationToken =>
+            {
+                var pump = PSTaskPump.Current!;
+
+                await Task.Run(async () =>
+                {
+                    for (var i = 0; i < 3; i++)
+                    {
+                        // メインスレッドで現在のスレッド ID を計算し、その値をワーカーへ返す。
+                        var value = await pump.PostAsync(
+                            () => Environment.CurrentManagedThreadId,
+                            cancellationToken);
+
+                        results.Add(value);
+                    }
+                }, cancellationToken);
+            },
+            this._testContext.CancellationToken);
+
+        Assert.HasCount(3, results);
+
+        foreach (var id in results)
+        {
+            Assert.AreEqual(mainThreadId, id, "PostAsync<T> の作業がメインスレッド以外で実行されました。");
+        }
+    }
+
+    [TestMethod]
     public void PostAsyncのアクションが投げた例外がワーカーに伝播する()
     {
         Exception? captured = null;

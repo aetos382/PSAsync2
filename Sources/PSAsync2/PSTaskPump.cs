@@ -103,7 +103,32 @@ internal sealed class PSTaskPump :
     {
         ArgumentNullException.ThrowIfNull(action);
 
-        var item = new PumpWorkItem(action, cancellationToken);
+        return this.PostAsync<VoidResult>(
+            () =>
+            {
+                action();
+                return default;
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// <paramref name="function"/> をポンプのキューに積み、それがメインスレッドで実行し終わって
+    /// <typeparamref name="T"/> の結果を返すのを待てる <see cref="Task{TResult}"/> を返す。
+    /// <see cref="PostAsync(Action, CancellationToken)"/> の戻り値あり版で、<c>ShouldProcess</c> のように
+    /// メインスレッドで判定した結果をワーカーへ返す出力 API のために使う。任意のスレッドから安全に呼び出せる。
+    /// </summary>
+    /// <typeparam name="T">作業が返す結果の型。</typeparam>
+    /// <param name="function">メインスレッドで実行し、その戻り値を待機側へ返す作業。</param>
+    /// <param name="cancellationToken">この作業をキャンセルするトークン。</param>
+    /// <returns>作業の結果を表すタスク。</returns>
+    public Task<T> PostAsync<T>(
+        Func<T> function,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(function);
+
+        var item = new PumpWorkItem<T>(function, cancellationToken);
 
         lock (this._gate)
         {
