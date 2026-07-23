@@ -7,7 +7,7 @@ using System.Threading;
 #if NET9_0_OR_GREATER
 using Lock = System.Threading.Lock;
 #else
-using Lock = System.Object;
+using Lock = object;
 #endif
 
 namespace PSAsync2;
