@@ -635,6 +635,29 @@ Cmdlet が非同期を使う経路は 3 つある：①基底クラス継承（`
   `global::PSAsync2.CmdletExtensions.RunAsyncMethod(this, …)` の糖衣拡張を通す。static 本体と拡張の両方を public にする必要はなく、
   入口を 1 つに絞る（実装本体は static 側に残るので目標 6 の直呼びの道は拡張メソッド経由で維持される）。
 
+#### 9.2.1 なぜ Generator / 基底クラス / Analyzer+CodeFix が併存するのか（Generator を消せない理由）
+
+「Analyzer + CodeFix があれば Generator は要らないのでは」「魔法派は `AsyncCmdlet` 派生で足りるのでは」は自然な疑問だが、
+**3 つの支援は別々の利用者層を受け持っており、どれか 1 つに畳めない**。畳もうとすると、埋められない層がそのつど落ちる。
+
+| 利用者層 | 主たる支援 | 他方式で代替できない理由 |
+|---|---|---|
+| 基底で足りる Cmdlet | `AsyncCmdlet` / `AsyncPSCmdlet` 継承（[§5](#5-キャンセルの現状) 層 2） | — |
+| 基底が使えない Cmdlet／**全 Provider** | `[AsyncCmdlet]` / `[AsyncCmdletProvider]` + Generator | C# は**単一継承**。既に別の基底（自作基底・`PSCmdlet` 以外の SDK 基底）を継承した cmdlet は継承スロットが埋まり `AsyncCmdlet` を挟めない。Provider は `ItemCmdletProvider` / `NavigationCmdletProvider` … の階層から派生するため各段用の非同期基底を用意できず、**継承では魔法を一切提供できない**。属性 + `partial` の Generator だけが基底を問わず効く。 |
+| 何も付けず直呼びする人（目標 6） | Analyzer + CodeFix（`StopProcessing` の欠落を警告・生成） | CodeFix の出力は**発火時点の凍結コピー**で、フェーズを足すたび手で再発火せねばならず（腐る）、IDE でしか走らない（CI/ヘッドレスで配線されないまま warning 止まりで出荷し得る）。Generator は毎コンパイルで**フェーズ追加・シグネチャ変更に黙って追従**する。 |
+
+要点：
+
+- **`AsyncCmdlet` 派生では魔法派を畳めない。** 単一継承の制約で「基底が埋まった Cmdlet」と「全 Provider」が落ちる。Generator は
+  この**基底継承の穴**を埋める役割で、そこは属性 + `partial` でしか届かない。
+- **フェーズ配線 CodeFix を新設しても Generator は消せない。** 技術的には「未配線フェーズを検出する診断 + 一行挿入 CodeFix」は作れるが、
+  それは①凍結して腐る（追従しない）②配線するまで全 `[AsyncCmdlet]` に警告が出続けるノイズ③ヘッドレスで動かない、の 3 点で
+  Generator と等価にならない。加えて配線を**利用者ファイルに実体化**するため、「`*Async` だけ書けば同期側は書かず見ずに済む」という
+  過去 6 作との差別化（目標 4）が壊れる。CodeFix は明示派（目標 6）の利便性を上げる補助であって、魔法派の置き換えではない。
+- **重なるのは `StopProcessing` の一点だけ。** ここだけは Generator（魔法派向けに生成）と Analyzer+CodeFix（直呼び派向けに促す）が
+  同じ対象に触れ得るので、§9.2 の `GeneratesStopProcessing` 抑制で二重発火を防ぐ。フェーズ配線には CodeFix が存在しないため、
+  この重なりはフェーズ側には無い。
+
 ### 9.3 DiagnosticSuppressor（`CA1849` / `CA2007` の抑制）
 
 PSAsync2 の設計思想と .NET の CA ルールが正面衝突する 2 点を、`PSTask` 文脈に限って抑制する。
