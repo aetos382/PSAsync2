@@ -26,6 +26,9 @@ internal static class WellKnownTypeNames
     /// <summary>Source Generator の起動条件となるマーカー属性 <c>PSAsync2.AsyncCmdletAttribute</c>。</summary>
     public const string AsyncCmdletAttribute = "PSAsync2.AsyncCmdletAttribute";
 
+    /// <summary>プロバイダー向けの Source Generator の起動条件となるマーカー属性 <c>PSAsync2.AsyncCmdletProviderAttribute</c>。</summary>
+    public const string AsyncCmdletProviderAttribute = "PSAsync2.AsyncCmdletProviderAttribute";
+
     /// <summary>オプションの <c>Cmdlet</c> 基底クラス <c>PSAsync2.AsyncCmdlet</c>。</summary>
     public const string AsyncCmdlet = "PSAsync2.AsyncCmdlet";
 

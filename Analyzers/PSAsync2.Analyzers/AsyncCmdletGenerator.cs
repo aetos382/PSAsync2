@@ -11,21 +11,30 @@ using Microsoft.CodeAnalysis.Text;
 namespace PSAsync2.Analyzers;
 
 /// <summary>
-/// <c>[AsyncCmdlet]</c> を付けた <c>partial</c> cmdlet に対して、同期フェーズ
-/// (<c>BeginProcessing</c> / <c>ProcessRecord</c> / <c>EndProcessing</c>) から
-/// 対応する <c>*Async</c> メソッドへの <c>this.RunAsyncMethod(this.XxxAsync)</c> 配線と、
-/// 旧環境での <c>StopProcessing</c> → <c>this.StopAsyncMethods()</c> 配線を生成する Source Generator。
+/// マーカー属性を付けた <c>partial</c> 型に対して、同期メンバから対応する <c>*Async</c> メソッドへの配線を
+/// 生成する Source Generator。
 /// </summary>
 /// <remarks>
 /// <para>
-/// 生成はフェーズごとに独立して判定する。トリガは「利用者が <c>{Phase}Async</c> (<c>PSTask</c> 返し) を
-/// 書いているか」で、書いているフェーズにだけ同期側の配線を生成する。利用者が同期フェーズ (<c>{Phase}()</c>)
-/// を自分でオーバーライドしている場合は、そのフェーズの生成をスキップする (<c>partial</c> メソッドの重複定義
-/// = CS0111 を避けるため。同時に、同期処理だけ必要でカスタム実装するスタイルを尊重する)。
+/// <c>[AsyncCmdlet]</c> 付き cmdlet では、同期フェーズ (<c>BeginProcessing</c> / <c>ProcessRecord</c> /
+/// <c>EndProcessing</c>) から対応する <c>*Async</c> メソッドへの <c>this.RunAsyncMethod(this.XxxAsync)</c> 配線と、
+/// 旧環境での <c>StopProcessing</c> → <c>this.StopAsyncMethods()</c> 配線を生成する。生成はフェーズごとに独立して
+/// 判定する。トリガは「利用者が <c>{Phase}Async</c> (<c>PSTask</c> 返し) を書いているか」で、書いているフェーズに
+/// だけ同期側の配線を生成する。利用者が同期フェーズ (<c>{Phase}()</c>) を自分でオーバーライドしている場合は、
+/// そのフェーズの生成をスキップする (<c>partial</c> メソッドの重複定義 = CS0111 を避けるため。同時に、同期処理
+/// だけ必要でカスタム実装するスタイルを尊重する)。
+/// </para>
+/// <para>
+/// <c>[AsyncCmdletProvider]</c> 付きプロバイダーでは、<c>StopProcessing</c> → <c>this.StopAsyncMethods()</c> 配線
+/// のみを生成する。<c>CmdletProvider</c> は <c>PipelineStopToken</c> を
+/// 持たず、エンジンによる自動吸収の経路も無いため、<c>StopProcessing</c> がキャンセルを反映する唯一の経路であり、
+/// 全環境で必須になる (cmdlet と違い環境で分岐しない)。フェーズフックは配線点が固定でなくシグネチャも一様でない
+/// ため生成対象にしない (利用者が <c>RunAsyncMethod</c> 直呼びで配線する)。利用者が <c>StopProcessing</c> を
+/// 自分でオーバーライドしていれば生成をスキップする。
 /// </para>
 /// <para>
 /// 属性なしの <c>this.RunAsyncMethod(...)</c> 直呼び (目標 6) はこの Generator と無関係に従来どおり動作する。
-/// 同一フェーズに <c>{Phase}Async</c> と手書き同期版が両方あるとき配線が死ぬケースは、
+/// cmdlet で同一フェーズに <c>{Phase}Async</c> と手書き同期版が両方あるとき配線が死ぬケースは、
 /// <see cref="AsyncCmdletAnalyzer"/> の PSA1006 が拾う (手動で正しく配線していれば警告しない)。
 /// </para>
 /// </remarks>
@@ -33,29 +42,41 @@ namespace PSAsync2.Analyzers;
 public sealed class AsyncCmdletGenerator :
     IIncrementalGenerator
 {
-    /// <summary>Source Generator が起動条件とするマーカー属性のメタデータ名。</summary>
+    /// <summary>cmdlet 向けの配線を起動するマーカー属性のメタデータ名。</summary>
     private const string AsyncCmdletAttributeName = "PSAsync2.AsyncCmdletAttribute";
+
+    /// <summary>プロバイダー向けの配線を起動するマーカー属性のメタデータ名。</summary>
+    private const string AsyncCmdletProviderAttributeName = "PSAsync2.AsyncCmdletProviderAttribute";
 
     /// <inheritdoc />
     public void Initialize(
         IncrementalGeneratorInitializationContext context)
     {
-        var targets = context.SyntaxProvider
+        var cmdletTargets = context.SyntaxProvider
             .ForAttributeWithMetadataName(
                 AsyncCmdletAttributeName,
                 predicate: static (node, _) => node is ClassDeclarationSyntax,
-                transform: static (ctx, cancellationToken) => GetTarget(ctx, cancellationToken))
+                transform: static (ctx, cancellationToken) => GetCmdletTarget(ctx, cancellationToken))
             .Where(static target => target is not null)
             .Select(static (target, _) => target!);
 
-        context.RegisterSourceOutput(targets, static (ctx, target) => Emit(ctx, target));
+        var providerTargets = context.SyntaxProvider
+            .ForAttributeWithMetadataName(
+                AsyncCmdletProviderAttributeName,
+                predicate: static (node, _) => node is ClassDeclarationSyntax,
+                transform: static (ctx, cancellationToken) => GetProviderTarget(ctx, cancellationToken))
+            .Where(static target => target is not null)
+            .Select(static (target, _) => target!);
+
+        context.RegisterSourceOutput(cmdletTargets, static (ctx, target) => Emit(ctx, target));
+        context.RegisterSourceOutput(providerTargets, static (ctx, target) => Emit(ctx, target));
     }
 
     /// <summary>
-    /// 属性付きクラス 1 件から、生成に必要な情報 (名前空間・型名・アクセス修飾子・生成すべきフェーズ・
+    /// <c>[AsyncCmdlet]</c> 付きクラス 1 件から、生成に必要な情報 (名前空間・型名・生成すべきフェーズ・
     /// StopProcessing 配線の要否) を抽出する。生成すべきものが何も無ければ <c>null</c> を返す。
     /// </summary>
-    private static GenerationTarget? GetTarget(
+    private static GenerationTarget? GetCmdletTarget(
         GeneratorAttributeSyntaxContext context,
         CancellationToken cancellationToken)
     {
@@ -109,6 +130,64 @@ public sealed class AsyncCmdletGenerator :
             GenerateProcess: processPhase,
             GenerateEnd: endPhase,
             GenerateStopProcessing: generateStopProcessing);
+    }
+
+    /// <summary>
+    /// <c>[AsyncCmdletProvider]</c> 付きクラス 1 件から、生成に必要な情報を抽出する。プロバイダーでは
+    /// <c>StopProcessing</c> → <c>this.StopAsyncMethods()</c> 配線<b>のみ</b>を生成する。生成すべきものが
+    /// 無ければ <c>null</c> を返す。
+    /// </summary>
+    /// <remarks>
+    /// cmdlet と違い環境で分岐しない。<c>CmdletProvider</c> は
+    /// <c>PipelineStopToken</c> を持たず、その自動吸収の経路も無いため、<c>StopProcessing</c> がキャンセルを
+    /// 反映する唯一の経路であり、全環境 (net10.0 を含む) で必須になる。よって
+    /// <see cref="CmdletSymbols.HasPipelineStopToken"/> は見ない。フェーズフックは配線点が固定でなく
+    /// シグネチャも一様でないため生成対象にしない (利用者が <c>RunAsyncMethod</c> 直呼びで配線する)。
+    /// プロバイダーインスタンスは操作ごとに使い捨てられ、<c>StopProcessing</c> は 1 操作につき高々一度しか
+    /// 呼ばれないため、cmdlet と同じ寿命モデルで配線してよい。
+    /// </remarks>
+    private static GenerationTarget? GetProviderTarget(
+        GeneratorAttributeSyntaxContext context,
+        CancellationToken cancellationToken)
+    {
+        if (context.TargetSymbol is not INamedTypeSymbol typeSymbol)
+        {
+            return null;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var classDeclaration = (ClassDeclarationSyntax)context.TargetNode;
+
+        // partial でなければメンバを追記できない。誤用は Analyzer 側の責務なので、ここでは黙って何もしない。
+        if (!classDeclaration.Modifiers.Any(SyntaxKind.PartialKeyword))
+        {
+            return null;
+        }
+
+        var compilation = context.SemanticModel.Compilation;
+
+        // CmdletProvider を継承していなければ配線対象外 (属性の誤付与)。
+        if (!CmdletSymbols.InheritsFromOrEquals(compilation, WellKnownTypeNames.CmdletProvider, typeSymbol))
+        {
+            return null;
+        }
+
+        // 利用者が StopProcessing を自分でオーバーライドしていれば、重複定義 (CS0111) を避けて生成しない。
+        if (DeclaresSyncMember(typeSymbol, WellKnownTypeNames.StopProcessing))
+        {
+            return null;
+        }
+
+        return new GenerationTarget(
+            Namespace: typeSymbol.ContainingNamespace.IsGlobalNamespace
+                ? null
+                : typeSymbol.ContainingNamespace.ToDisplayString(),
+            TypeName: typeSymbol.Name,
+            GenerateBegin: false,
+            GenerateProcess: false,
+            GenerateEnd: false,
+            GenerateStopProcessing: true);
     }
 
     /// <summary>

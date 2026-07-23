@@ -26,7 +26,7 @@ PSAsync2 はその集大成として次を狙う。
 2. **`Write*` の元スレッド保証** — 1 の帰結として `WriteObject` 等が常に `ProcessRecord` スレッドで走る。
 3. **カスタム `PSTask` 型で `await` を制約** — 標準 `Task` ではなく `PSTask` を await 単位にする。
 4. **ボイラープレートの自動生成** — `[AsyncCmdlet]` マーカー属性を付けた `partial` cmdlet に、Source Generator が
-   `ProcessRecord`→`RunAsyncMethod` 配線を生成する（[§9](#9-roslyn-コンポーネントの構成)、未実装）。
+   `ProcessRecord`→`RunAsyncMethod` 配線を生成する（[§9](#9-roslyn-コンポーネントの構成)、実装済み）。
 5. **キャンセル / StopProcessing 連携** — `CancellationToken` の伝播。
 6. **独自基底クラスの継承を強いない** — `AsyncCmdlet` のような基底を必須にしない。`RunAsyncMethod` は静的メソッド。
 
@@ -221,7 +221,7 @@ StopProcessing 連携は利用者に「IDisposable 実装」も「StopProcessing
 |---|---|---|---|
 | 1 | PS 7.6+（`PipelineStopToken` あり / net10.0） | `RunAsyncMethod(this, method)` だけ。ライブラリが `PipelineStopToken` をコンテキストへ自動吸収する。基底も IDisposable も StopProcessing も不要 | **実証済み**（[PipelineStopTokenTests](../Tests/PSAsync2.Tests/PipelineStopTokenTests.cs)） |
 | 2 | 任意の基底クラス | `AsyncCmdlet` / `AsyncPSCmdlet` をオプション提供 | **実装済み**（[AsyncCmdlet](../Sources/PSAsync2/AsyncCmdlet.cs) / [AsyncPSCmdlet](../Sources/PSAsync2/AsyncPSCmdlet.cs)） |
-| 3 | 古い環境で継承しない人 | Analyzer + CodeFix で `StopProcessing`→`StopAsyncMethods(this)` の配線を促し・自動生成する（[§9](#9-roslyn-コンポーネントの構成)） | 未実装 |
+| 3 | 古い環境で継承しない人 | Analyzer + CodeFix で `StopProcessing`→`StopAsyncMethods(this)` の配線を促し・自動生成する（[§9](#9-roslyn-コンポーネントの構成)） | **実装済み**（PSA1001/1002/1003 ＋ [StopProcessingCodeFixProvider](../Analyzers/PSAsync2.CodeFixes/StopProcessingCodeFixProvider.cs)） |
 | 4 | 古い環境で継承する人 | `StopProcessing` から `AsyncMethodRunner.StopAsyncMethods(this)` を呼ぶ | 実装済み（[AsyncOperationContext](../Sources/PSAsync2/AsyncOperationContext.cs)） |
 
 **cmdlet 寿命のキャンセル源はライブラリが `AsyncOperationContext`（CWT[cmdlet]）として自動的に所有する。**
@@ -261,7 +261,9 @@ per-call 寿命のトークンを誤って渡す余地もない（§5 の弱点�
   自動 `Dispose()` 呼び出しもない）。実装しても呼ばれず誤解を招くだけなので `IDisposable` は実装しない。
   プロバイダー削除時にエンジンが呼ぶ破棄フックは `Stop()`（`StopProcessing` とは別物）であり、そこから
   `DisposeAsyncOperations()` を呼ぶのが正着（サンプル [TestProvider](../Sources/PSAsync2.SampleModule/TestProvider.cs) 参照）。
-- 層 3 の Analyzer 支援では、この明示破棄の配線（`Dispose` / `Stop` からの呼び出し）も推奨対象に含める（実装は後回し）。
+- 層 3 の Analyzer 支援では、この明示破棄の配線（`Dispose` / `Stop` からの呼び出し）**まだ診断していない**。
+  破棄しなくても弱参照キーの CWT と CTS のファイナライザでリークしない（[§5](#5-キャンセルの現状) 冒頭）ため、
+  停止配線（PSA1001〜1003、正しさに直結）ほど緊急度が高くなく、当面は診断化を見送っている。
 
 > **生トークン版 `RunAsyncMethod(method, token)` は `internal`。**
 > 当初これを「手動で寿命管理する利用者向けの escape hatch」として公開していたが、生トークンを
@@ -351,7 +353,7 @@ PSAsync2 は「継続を戻す機構」（ポンプ）で過去作を超え、�
 > **実装状況**: [AsyncOperationContext](../Sources/PSAsync2/AsyncOperationContext.cs)（CWT[cmdlet]）と
 > [RunAsyncMethod(Cmdlet, …)](../Sources/PSAsync2/AsyncMethodRunner.cs) オーバーロード、
 > `StopAsyncMethods(this)` を実装済み（[AsyncOperationContextTests](../Tests/PSAsync2.Tests/AsyncOperationContextTests.cs)）。
-> §8.2 のリンク結合も同オーバーロード内で完結している。§8.3〜8.5 の残りは未着手。
+> §8.2 のリンク結合も同オーバーロード内で完結している。§8.3〜8.5 も実装済み（[§8.5](#85-実装の着手順案) の全ステップが完了）。
 
 - **ポンプ**（実行機構）— 現状どおり ThreadStatic、メインスレッドのみ、メソッド 1 回ごと。
 - **コンテキスト**（キャンセル源＋寿命）— **CWT[cmdlet]** に載せ、cmdlet 寿命。全スレッドから辿れる。
@@ -537,9 +539,12 @@ Cmdlet の層 1 のような「無設定キャンセル連携」は使えず、P
    [CmdletOutputExtensions](../Sources/PSAsync2/CmdletOutputExtensions.cs) を追加し、
    [AsyncOperationContext](../Sources/PSAsync2/AsyncOperationContext.cs) にフェーズ寿命のポンプ結び付け
    （`AttachPump` / `DetachPump` / `TryGetActivePump`）を持たせた（詳細は §8.4）。
-7. Roslyn コンポーネント（目標 4・層 3）を整備する。**未着手**（構成は [§9](#9-roslyn-コンポーネントの構成)）。
-   `[AsyncCmdlet]` マーカー属性を入口に Source Generator で配線を生成し、Analyzer + CodeFix で層 3 を支援し、
-   DiagnosticSuppressor で `CA1849` / `CA2007` を抑制する。
+7. ~~Roslyn コンポーネント（目標 4・層 3）を整備する。~~ **完了**（構成は [§9](#9-roslyn-コンポーネントの構成)）。
+   `[AsyncCmdlet]` マーカー属性を入口に [AsyncCmdletGenerator](../Analyzers/PSAsync2.Analyzers/AsyncCmdletGenerator.cs) が配線を生成し、
+   [AsyncCmdletAnalyzer](../Analyzers/PSAsync2.Analyzers/AsyncCmdletAnalyzer.cs)（PSA1001〜1006）＋
+   [StopProcessingCodeFixProvider](../Analyzers/PSAsync2.CodeFixes/StopProcessingCodeFixProvider.cs) で層 3 を支援し、
+   [AsyncMethodDiagnosticSuppressor](../Analyzers/PSAsync2.Analyzers/AsyncMethodDiagnosticSuppressor.cs) が `CA1849` / `CA2007` を
+   `PSTask` 文脈で抑制する。
 
 Aerie.PowerShell.Async の **Context（cmdlet 寿命）/ Scope（メソッド 1 回）2 層構造**が、
 PSAsync2 の「CTS = cmdlet 寿命 / ポンプ = メソッド 1 回」の分離と綺麗に対応するため、
@@ -551,7 +556,7 @@ PSAsync2 の「CTS = cmdlet 寿命 / ポンプ = メソッド 1 回」の分離�
 
 目標 4（配線の自動生成）と [§5](#5-キャンセルの現状) の層 3（継承しない人の支援）を、Roslyn の
 コンパイラ拡張で実現する。成果物は 4 つ（Source Generator / Analyzer / CodeFixProvider /
-DiagnosticSuppressor）で、いずれも**未着手**。この節は着手前の構成方針を固定する。
+DiagnosticSuppressor）で、いずれも**実装済み**。この節はその構成と、なぜこの分割・判定にしたかを記録する。
 
 ### 9.1 ホスティングの制約と 2 分割
 
@@ -573,13 +578,14 @@ DiagnosticSuppressor）で、いずれも**未着手**。この節は着手前�
 ```
 Analyzers/
   PSAsync2.Analyzers/        (netstandard2.0, IsRoslynComponent)
-    ├ AsyncCmdletGenerator      Source Generator（[AsyncCmdlet] を入口）
-    ├ AsyncCmdletAnalyzer        DiagnosticAnalyzer（PSA1xxx）
-    ├ CaSuppressor              DiagnosticSuppressor（CA1849 / CA2007）
+    ├ AsyncCmdletGenerator             Source Generator（[AsyncCmdlet] を入口）
+    ├ AsyncCmdletAnalyzer               DiagnosticAnalyzer（PSA1001〜1006）
+    ├ AsyncMethodDiagnosticSuppressor   DiagnosticSuppressor（CA1849 / CA2007）
     ├ DiagnosticIds / DiagnosticDescriptors   共有の ID・記述子
-    └ CmdletSymbols             属性・型判定ヘルパー（共有）
+    ├ WellKnownTypeNames / AsyncFunctionContext   名前定数・async 文脈判定
+    └ CmdletSymbols                     属性・型判定ヘルパー（共有）
   PSAsync2.CodeFixes/         (netstandard2.0, + Workspaces)
-    └ StopProcessingCodeFix     CodeFixProvider  → refs PSAsync2.Analyzers
+    └ StopProcessingCodeFixProvider     CodeFixProvider  → refs PSAsync2.Analyzers
 ```
 
 両アセンブリはメインの `PSAsync2` NuGet に `analyzers/dotnet/cs` として同梱する（ツールはライブラリ
@@ -603,6 +609,32 @@ Cmdlet が非同期を使う経路は 3 つある：①基底クラス継承（`
   `RunAsyncMethod(this, X)` を直接呼ぶルートは従来どおり動作し、Generator は関与しない。
 - **Suppressor は属性非依存。** `PSTask` を返す文脈で判定するため、直呼びの利用者も CA 抑制の恩恵を受ける。
 
+実装で確定した Generator の振る舞い（[AsyncCmdletGenerator](../Analyzers/PSAsync2.Analyzers/AsyncCmdletGenerator.cs)）：
+
+- **フェーズごとに独立して判定する。** トリガは「利用者が `{Phase}Async`（`CancellationToken` を 1 つ受け `PSTask` 返し）を
+  書いているか」で、書いたフェーズにだけ同期配線を生成する。「`BeginProcessingAsync` を書いたら `CompletedTask` を返す形にでも
+  必ず全フェーズ非同期にせよ」という**望ましいスタイルの押し付けをしない**（目標 6）。同期処理だけ必要なフェーズは利用者が
+  同期 `{Phase}()` を自分でオーバーライドすればよく、そのフェーズは生成をスキップする（`partial` の重複定義 CS0111 回避 ＋
+  カスタム同期実装の尊重）。この「スキップで `{Phase}Async` が死ぬ」唯一の実害ケースだけを PSA1006 が拾う（[§9.4](#94-analyzer--codefix層-3-支援)）。
+- **旧環境では `StopProcessing` 配線も生成する。** `PipelineStopToken` を持たず（機能検出、[§9.4](#94-analyzer--codefix層-3-支援)）、
+  利用者が `StopProcessing` を手書きしていないときだけ `StopProcessing`→`StopAsyncMethods(this)` を足す。新環境は自動吸収で不要。
+- **Cmdlet のフェーズ配線は 3 フェーズのみ。`CmdletProvider` はフック配線をせず `StopProcessing` だけ生成する。**
+  Provider のフック（`GetItem` 等、種類が多くシグネチャも一様でない）は配線点が Cmdlet の 3 フェーズのように固定でなく、
+  生成する側が「どのフックを非同期化したいか」を推測することになるため**やらない**。ここは利用者が明示的に
+  `RunAsyncMethod` を直呼びする（サンプル [TestProvider](../Sources/PSAsync2.SampleModule/TestProvider.cs)）。
+  一方 `StopProcessing`→`StopAsyncMethods(this)` はシグネチャが一意で、`CmdletProvider` は `PipelineStopToken` も
+  その自動吸収の経路も持たないため**全環境で必須**（cmdlet と違い環境で分岐しない）。よって `[AsyncCmdletProvider]` 付き
+  `partial` プロバイダー（手書き `StopProcessing` 無し）にはこの配線を生成する。Provider インスタンスは操作ごとに使い捨てられ
+  `StopProcessing` は 1 操作につき高々一度なので、Cmdlet と同じ寿命モデルで配線してよい。
+- **Generator が `StopProcessing` を生成する型では、対応する欠落診断（PSA1001 / PSA1003）を Analyzer 側で抑制する。**
+  生成物は手書き断片ではなく別ファイル（`*.g.cs`）に出るため、Analyzer が手書き断片だけを見ると「未配線」と誤判定して
+  Generator と二重発火する。マーカー属性付き `partial` かつ手書き `StopProcessing` 無し（＝ Generator が生成する条件）なら
+  診断を出さない（[AsyncCmdletAnalyzer](../Analyzers/PSAsync2.Analyzers/AsyncCmdletAnalyzer.cs) の `GeneratesStopProcessing`）。
+  この相互作用はサンプル [TestProvider](../Sources/PSAsync2.SampleModule/TestProvider.cs) のドッグフーディングで発見した。
+- **`AsyncMethodRunner.RunAsyncMethod` は `internal`、公開入口は `CmdletExtensions`。** 生成コードも利用者コードも
+  `global::PSAsync2.CmdletExtensions.RunAsyncMethod(this, …)` の糖衣拡張を通す。static 本体と拡張の両方を public にする必要はなく、
+  入口を 1 つに絞る（実装本体は static 側に残るので目標 6 の直呼びの道は拡張メソッド経由で維持される）。
+
 ### 9.3 DiagnosticSuppressor（`CA1849` / `CA2007` の抑制）
 
 PSAsync2 の設計思想と .NET の CA ルールが正面衝突する 2 点を、`PSTask` 文脈に限って抑制する。
@@ -619,13 +651,31 @@ PSAsync2 の設計思想と .NET の CA ルールが正面衝突する 2 点を�
 ### 9.4 Analyzer + CodeFix（層 3 支援）
 
 主軸は [§5](#5-キャンセルの現状) 層 3 の「古い環境で継承しない人の `StopProcessing` 配線支援」と、
-`[AsyncCmdlet]` の使い方の検証。診断 ID・重大度は実装時に確定するが、当面の候補：
+`[AsyncCmdlet]` の使い方の検証。確定した診断（[DiagnosticDescriptors](../Analyzers/PSAsync2.Analyzers/DiagnosticDescriptors.cs)）：
 
-| 候補 | 検出 | CodeFix |
-|---|---|---|
-| StopProcessing 未配線 | `PipelineStopToken` を持たない環境で `RunAsyncMethod(this, …)` を呼ぶ cmdlet が `StopProcessing` override も基底継承もしていない | `StopProcessing`→`StopAsyncMethods(this)` を生成 |
-| Provider の StopProcessing 必須 | `CmdletProvider` で `RunAsyncMethod` を呼ぶが `StopProcessing` 未 override（Provider は `PipelineStopToken` を持たないため必須） | 同上 |
-| `[AsyncCmdlet]` の誤用 | 属性付きなのに `partial` でない／非同期フェーズを 1 つも定義していない | `partial` 付与・フェーズ雛形 |
+| ID | 重大度 | 検出 | CodeFix |
+|---|---|---|---|
+| PSA1001 | Warning | `PipelineStopToken` を持たない環境で `RunAsyncMethod(this, …)` を呼ぶ cmdlet が `StopProcessing` override も基底継承もしていない | `StopProcessing`→`StopAsyncMethods(this)` を生成 |
+| PSA1002 | Warning | `StopProcessing` はあるが本体で `StopAsyncMethods(this)` を呼んでいない | 本体先頭に呼び出しを差し込む |
+| PSA1003 | Warning | `CmdletProvider` で `RunAsyncMethod` を呼ぶが `StopProcessing` 未 override（Provider は `PipelineStopToken` を持たないため必須） | PSA1001 と同じ生成 |
+| PSA1004 | Info | `PSTask` を返す async 関数内の await に冗長な `ConfigureAwait` を付けている | なし（削除で足り停止配線と無関係） |
+| PSA1005 | Info | `AsyncCmdlet` / `AsyncPSCmdlet` を継承しているのに `*Async` を 1 つも override していない | なし（雛形の意図が一意でない） |
+| PSA1006 | Warning | `[AsyncCmdlet]` 型で `{Phase}Async` と手書き同期 `{Phase}()` が両方あり、同期側が `RunAsyncMethod` を呼ばず `{Phase}Async` が死んでいる | なし（下記） |
+
+**PSA1006 は Generator の裏返しで、「配線が死ぬ唯一のケース」だけを突く。** Generator は
+「`{Phase}Async` があり、かつ手書き同期 `{Phase}()` が無い」フェーズにだけ配線を生成する（[§9.2](#92-マーカー属性-asynccmdlet)）。
+利用者が同期 `{Phase}()` を自分でオーバーライドしていると Generator はそのフェーズをスキップする——`partial` メソッドの
+重複定義（CS0111）を避けるためと、「そのフェーズは同期処理だけでよい」というカスタム実装を尊重するため（目標 6 の無規約）。
+問題はこのスキップで `{Phase}Async` が呼ばれなくなり得ることだが、**手書き同期側が自分で `RunAsyncMethod(this.{Phase}Async)` を
+配線していれば正しく動く**ので、そのときは黙る。診断を出すのは「`{Phase}Async` があり、手書き同期 `{Phase}()` もあり、
+その同期側が `RunAsyncMethod` を呼んでいない（＝ `{Phase}Async` が完全に死んでいる）」ときだけ。
+「`{Phase}Async` を書いたら必ず同期側から呼べ」という規約を押し付けず、実害があるケースに絞る立場を取る。
+CodeFix は付けない（同期側の既存処理と `RunAsyncMethod` 呼び出しをどう合成するかの意図が一意に定まらない）。
+
+**PSA1001 / PSA1003 は Generator が `StopProcessing` を生成する型では抑制する。** マーカー属性（`[AsyncCmdlet]` /
+`[AsyncCmdletProvider]`）付き `partial` で手書き `StopProcessing` が無い型には Generator が配線を別ファイルに生成するため、
+手書き断片だけを見て「未配線」と報告すると Generator と二重発火する。この抑制条件（[§9.2](#92-マーカー属性-asynccmdlet)）は
+サンプル [TestProvider](../Sources/PSAsync2.SampleModule/TestProvider.cs) のドッグフーディングで PSA1003 が誤発火して判明した。
 
 **層 1 が使えるかは TargetFramework 文字列ではなくメタデータの機能検出で判定する。** net10.0（PS 7.6+）は
 `PipelineStopToken` 自動吸収で StopProcessing が不要になるが、これを「TFM が `net10.0` か」で判定するのは脆い

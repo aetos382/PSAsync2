@@ -137,6 +137,9 @@ public sealed class AsyncCmdletAnalyzerTests
 
                 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
                 public sealed class AsyncCmdletAttribute : Attribute { }
+
+                [AttributeUsage(AttributeTargets.Class, Inherited = false)]
+                public sealed class AsyncCmdletProviderAttribute : Attribute { }
             }
             """;
     }
@@ -253,6 +256,63 @@ public sealed class AsyncCmdletAnalyzerTests
                 void Run() => this.RunAsyncMethod(this.Work);
 
                 public override void StopProcessing() => this.StopAsyncMethods();
+            }
+            """;
+
+        await AssertNoneReportedAsync(source).ConfigureAwait(false);
+    }
+
+    [TestMethod]
+    public async Task StopProcessingをGeneratorが生成するProviderにはPSA1003は出ない()
+    {
+        // [AsyncCmdletProvider] 付き partial で手書き StopProcessing が無い型には、Source Generator が
+        // StopProcessing 配線を別ファイルに生成する。手書き断片には現れないが配線はされるので、PSA1003 と
+        // Generator が二重発火しないよう Analyzer 側で抑制する (ドッグフーディングで発見した相互作用)。
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            [PSAsync2.AsyncCmdletProvider]
+            partial class P : System.Management.Automation.Provider.CmdletProvider
+            {
+                PSAsync2.PSTask Work(System.Threading.CancellationToken ct) => default;
+
+                void Run() => this.RunAsyncMethod(this.Work);
+            }
+            """;
+
+        await AssertNoneReportedAsync(source).ConfigureAwait(false);
+    }
+
+    [TestMethod]
+    public async Task AsyncCmdletProvider属性があっても非partialならPSA1003が出る()
+    {
+        // 非 partial には Generator が配線を追記できない (生成しない) ので、抑制してはならない。
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            [PSAsync2.AsyncCmdletProvider]
+            class P : System.Management.Automation.Provider.CmdletProvider
+            {
+                PSAsync2.PSTask Work(System.Threading.CancellationToken ct) => default;
+
+                void Run() => this.RunAsyncMethod(this.Work);
+            }
+            """;
+
+        await AssertReportedAsync(source, DiagnosticIds.ProviderStopProcessingRequired).ConfigureAwait(false);
+    }
+
+    [TestMethod]
+    public async Task 旧環境でStopProcessingをGeneratorが生成するCmdletにはPSA1001は出ない()
+    {
+        // [AsyncCmdlet] 付き partial で手書き StopProcessing が無ければ、旧環境向けの StopProcessing 配線を
+        // Generator が生成する。PSA1001 と二重発火しないよう抑制する。
+        var source = Framework(hasPipelineStopToken: false) + """
+
+            [PSAsync2.AsyncCmdlet]
+            partial class C : System.Management.Automation.Cmdlet
+            {
+                PSAsync2.PSTask Work(System.Threading.CancellationToken ct) => default;
+
+                void Run() => this.RunAsyncMethod(this.Work);
             }
             """;
 

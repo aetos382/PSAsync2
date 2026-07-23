@@ -96,7 +96,8 @@ public sealed class AsyncCmdletAnalyzer :
         {
             // CmdletProvider には PipelineStopToken が無く、エンジンによる自動吸収も無い。
             // よって StopProcessing の配線はすべての環境で必須になる。
-            if (stopProcessing is null)
+            if (stopProcessing is null &&
+                !GeneratesStopProcessing(context.Compilation, typeSymbol, classDeclaration, WellKnownTypeNames.AsyncCmdletProviderAttribute))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     DiagnosticDescriptors.ProviderStopProcessingRequired,
@@ -121,6 +122,13 @@ public sealed class AsyncCmdletAnalyzer :
 
         if (stopProcessing is null)
         {
+            // Generator が StopProcessing を生成する型 ([AsyncCmdlet] 付き partial で手書き StopProcessing 無し) なら、
+            // 手書き断片には現れなくても配線は生成されるので PSA1001 は出さない (Generator との二重発火を防ぐ)。
+            if (GeneratesStopProcessing(context.Compilation, typeSymbol, classDeclaration, WellKnownTypeNames.AsyncCmdletAttribute))
+            {
+                return;
+            }
+
             // PSA1001: 旧環境で RunAsyncMethod を使うのに StopProcessing の配線が無い。
             context.ReportDiagnostic(Diagnostic.Create(
                 DiagnosticDescriptors.StopProcessingNotWired,
@@ -186,7 +194,7 @@ public sealed class AsyncCmdletAnalyzer :
         INamedTypeSymbol typeSymbol)
     {
         // Generator の起動条件と揃える: [AsyncCmdlet] が付いていなければ配線生成が起きず、この診断の前提も成り立たない。
-        if (!HasAsyncCmdletAttribute(context.Compilation, typeSymbol))
+        if (!HasAttribute(context.Compilation, typeSymbol, WellKnownTypeNames.AsyncCmdletAttribute))
         {
             return;
         }
@@ -389,15 +397,37 @@ public sealed class AsyncCmdletAnalyzer :
     }
 
     /// <summary>
-    /// この型に <c>[AsyncCmdlet]</c> 属性が付いているかを判定する。
+    /// この型に対して Source Generator が <c>StopProcessing</c> 配線を生成するかを、Generator の起動条件を
+    /// 再現して判定する。生成される場合、その配線は手書き断片には現れず別ファイル (*.g.cs) に出るため、
+    /// 停止配線の欠落診断 (PSA1001 / PSA1003) を出すと Generator と二重発火してしまう。それを抑制する用途に使う。
     /// </summary>
-    private static bool HasAsyncCmdletAttribute(
+    /// <remarks>
+    /// Generator (<see cref="AsyncCmdletGenerator"/>) が <c>StopProcessing</c> を生成する条件は「マーカー属性付き
+    /// ∧ <c>partial</c> ∧ 手書き <c>StopProcessing</c> オーバーライド無し」。手書きがある場合は Generator も生成を
+    /// スキップし、その手書きは PSA1002 (<c>StopAsyncMethods</c> 未呼び出し) の通常検査に乗るので、ここでは
+    /// <c>stopProcessing is null</c> の呼び出し側と合わせて「手書きが無い」ケースだけを抑制対象にする。
+    /// </remarks>
+    private static bool GeneratesStopProcessing(
         Compilation compilation,
-        INamedTypeSymbol typeSymbol)
+        INamedTypeSymbol typeSymbol,
+        ClassDeclarationSyntax classDeclaration,
+        string attributeMetadataName)
+    {
+        return classDeclaration.Modifiers.Any(SyntaxKind.PartialKeyword)
+            && HasAttribute(compilation, typeSymbol, attributeMetadataName);
+    }
+
+    /// <summary>
+    /// この型に、<paramref name="attributeMetadataName"/> のメタデータ名を持つ属性が付いているかを判定する。
+    /// </summary>
+    private static bool HasAttribute(
+        Compilation compilation,
+        INamedTypeSymbol typeSymbol,
+        string attributeMetadataName)
     {
         foreach (var attribute in typeSymbol.GetAttributes())
         {
-            if (CmdletSymbols.MatchesAnyWellKnownType(compilation, WellKnownTypeNames.AsyncCmdletAttribute, attribute.AttributeClass))
+            if (CmdletSymbols.MatchesAnyWellKnownType(compilation, attributeMetadataName, attribute.AttributeClass))
             {
                 return true;
             }

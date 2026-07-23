@@ -217,6 +217,153 @@ public sealed class AsyncCmdletGeneratorTests
             "partial でない型には配線を追記できないので生成しないはず。");
     }
 
+    /// <summary>
+    /// <c>[AsyncCmdletProvider]</c> 版のテストで使う最小の型定義一式を生成する。<c>CmdletProvider</c> と、
+    /// それに対する <c>StopAsyncMethods</c> 拡張を埋め込む。
+    /// </summary>
+    /// <remarks>
+    /// <c>CmdletProvider</c> は <c>PipelineStopToken</c> を持たないので、<paramref name="hasPipelineStopToken" /> は
+    /// <c>Cmdlet</c> 側にだけ効かせる。プロバイダーの <c>StopProcessing</c> 配線が「環境に依らず生成される」ことを
+    /// 検証するため、新環境 (Cmdlet が PipelineStopToken を持つ) でも呼び分けられるようにしてある。
+    /// </remarks>
+    private static string ProviderFramework(
+        bool hasPipelineStopToken)
+    {
+        var pipelineStopToken = hasPipelineStopToken
+            ? "public System.Threading.CancellationToken PipelineStopToken => default;"
+            : string.Empty;
+
+        return $$"""
+            using System;
+            using System.Threading;
+            using System.Management.Automation;
+            using System.Management.Automation.Provider;
+            using PSAsync2;
+
+            namespace System.Management.Automation
+            {
+                public class Cmdlet
+                {
+                    protected virtual void BeginProcessing() { }
+                    protected virtual void ProcessRecord() { }
+                    protected virtual void EndProcessing() { }
+                    public virtual void StopProcessing() { }
+                    {{pipelineStopToken}}
+                }
+            }
+
+            namespace System.Management.Automation.Provider
+            {
+                public abstract class CmdletProvider
+                {
+                    protected virtual void StopProcessing() { }
+                }
+            }
+
+            namespace PSAsync2
+            {
+                public readonly struct PSTask { }
+
+                public static class CmdletExtensions
+                {
+                    public static void RunAsyncMethod(this CmdletProvider provider, Func<CancellationToken, PSTask> method) { }
+                    public static void StopAsyncMethods(this CmdletProvider provider) { }
+                }
+
+                [AttributeUsage(AttributeTargets.Class, Inherited = false)]
+                public sealed class AsyncCmdletProviderAttribute : Attribute { }
+            }
+            """;
+    }
+
+    [TestMethod]
+    public void プロバイダーにはStopProcessing配線だけが生成される()
+    {
+        var source = ProviderFramework(hasPipelineStopToken: false) + """
+
+            namespace App
+            {
+                [PSAsync2.AsyncCmdletProvider]
+                partial class P : System.Management.Automation.Provider.CmdletProvider
+                {
+                    PSAsync2.PSTask GetItemAsync(System.Threading.CancellationToken ct) => default;
+                }
+            }
+            """;
+
+        var generated = GetGeneratedSource(source);
+
+        Assert.Contains(
+            "protected override void StopProcessing() => global::PSAsync2.CmdletExtensions.StopAsyncMethods(this);",
+            generated);
+
+        // プロバイダーではフェーズフックの配線は生成しない。
+        Assert.DoesNotContain("ProcessRecord", generated);
+        Assert.DoesNotContain("RunAsyncMethod", generated);
+    }
+
+    [TestMethod]
+    public void プロバイダーのStopProcessing配線は新環境でも生成される()
+    {
+        // CmdletProvider には PipelineStopToken 自動吸収の経路が無いため、StopProcessing は全環境で必須。
+        var source = ProviderFramework(hasPipelineStopToken: true) + """
+
+            namespace App
+            {
+                [PSAsync2.AsyncCmdletProvider]
+                partial class P : System.Management.Automation.Provider.CmdletProvider
+                {
+                }
+            }
+            """;
+
+        var generated = GetGeneratedSource(source);
+
+        Assert.Contains(
+            "protected override void StopProcessing() => global::PSAsync2.CmdletExtensions.StopAsyncMethods(this);",
+            generated);
+    }
+
+    [TestMethod]
+    public void 利用者がStopProcessingを手書きしていればプロバイダーでも生成しない()
+    {
+        var source = ProviderFramework(hasPipelineStopToken: false) + """
+
+            namespace App
+            {
+                [PSAsync2.AsyncCmdletProvider]
+                partial class P : System.Management.Automation.Provider.CmdletProvider
+                {
+                    protected override void StopProcessing() { }
+                }
+            }
+            """;
+
+        // 生成すべきものが StopProcessing だけで、それを手書きされたので生成ファイルは出ない。
+        Assert.IsFalse(
+            TryGetGeneratedSource(source, out _),
+            "手書き StopProcessing があればプロバイダーの生成物は出ないはず。");
+    }
+
+    [TestMethod]
+    public void 非partialなプロバイダーには生成しない()
+    {
+        var source = ProviderFramework(hasPipelineStopToken: false) + """
+
+            namespace App
+            {
+                [PSAsync2.AsyncCmdletProvider]
+                class P : System.Management.Automation.Provider.CmdletProvider
+                {
+                }
+            }
+            """;
+
+        Assert.IsFalse(
+            TryGetGeneratedSource(source, out _),
+            "partial でないプロバイダーには配線を追記できないので生成しないはず。");
+    }
+
     [TestMethod]
     public void Generator_runs_without_errors_on_empty_source()
     {

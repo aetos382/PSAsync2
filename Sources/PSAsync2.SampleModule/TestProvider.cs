@@ -14,13 +14,19 @@ namespace PSAsync2.SampleModule;
 // ため、Cmdlet の層 1 のような「無設定キャンセル連携」は使えない。よって net10.0 であっても
 // StopProcessing をオーバーライドして StopAsyncMethods(this) を呼ぶ配線が必須になる。
 //
+// このサンプルでは [AsyncCmdletProvider] を付けて partial にし、その必須の StopProcessing 配線を
+// Source Generator に生成させている (生成物は artifacts の *.g.cs)。Provider のフックそのもの
+// (GetItem など) は配線点が固定でなくシグネチャも一様でないため Generator の対象外で、下記のように
+// RunAsyncMethod(this, ...) を手書きで直呼びする。
+//
 // 破棄について: Cmdlet はエンジンがパイプライン完了時に IDisposable.Dispose() を自動で呼ぶが、
 // CmdletProvider はそうではない (基底クラスが IDisposable を実装しておらず、エンジンはそれを見ない)。
 // プロバイダーの破棄フックはプロバイダー削除時にエンジンが呼ぶ Stop() であり、StopProcessing とは別物。
 // よって IDisposable は実装せず (実装してもエンジンは呼ばず誤解を招くだけ)、Stop() から明示破棄する。
 [CmdletProvider("Test", ProviderCapabilities.None)]
+[AsyncCmdletProvider]
 [PublicAPI]
-public sealed class TestProvider :
+public sealed partial class TestProvider :
     ItemCmdletProvider
 {
     /// <inheritdoc />
@@ -35,13 +41,6 @@ public sealed class TestProvider :
         string path)
     {
         this.RunAsyncMethod(cancellationToken => this.GetItemAsync(path, cancellationToken));
-    }
-
-    /// <inheritdoc />
-    protected override void StopProcessing()
-    {
-        // CmdletProvider には PipelineStopToken が無いため、この配線は net10.0 でも省略できない。
-        this.StopAsyncMethods();
     }
 
     /// <inheritdoc />
