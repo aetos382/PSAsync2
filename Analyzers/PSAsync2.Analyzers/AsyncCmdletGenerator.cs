@@ -9,11 +9,5 @@ public sealed class AsyncCmdletGenerator :
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        context.RegisterPostInitializationOutput(PostInitialize);
-    }
-
-    private static void PostInitialize(IncrementalGeneratorPostInitializationContext context)
-    {
-        context.AddEmbeddedAttributeDefinition();
     }
 }
