@@ -63,6 +63,83 @@ public sealed class WorkerOutputTests
 
         Assert.AreSequenceEqual(expected, outputs, "出力に取りこぼしまたは重複があります。");
     }
+
+    [TestMethod]
+    public void ワーカーからのWriteInformationAsyncが情報ストリームに届く()
+    {
+        var iss = InitialSessionState.CreateDefault2();
+
+        iss.Commands.Add(new SessionStateCmdletEntry(
+            "Test-WorkerInformation",
+            typeof(WorkerInformationProbeCommand),
+            helpFileName: null));
+
+        using var runspace = RunspaceFactory.CreateRunspace(iss);
+        runspace.Open();
+
+        using var shell = PowerShell.Create();
+        shell.Runspace = runspace;
+        shell.AddCommand("Test-WorkerInformation");
+
+        shell.Invoke();
+
+        Assert.IsFalse(shell.HadErrors, "cmdlet 実行中にエラーが発生しました。");
+
+        var messages = shell.Streams.Information
+            .Select(static record => record.MessageData)
+            .OfType<int>()
+            .OrderBy(static i => i)
+            .ToList();
+
+        var expected = Enumerable
+            .Range(0, WorkerInformationProbeCommand.Steps)
+            .ToList();
+
+        Assert.AreSequenceEqual(expected, messages, "情報ストリームに取りこぼしまたは重複があります。");
+
+        var tagged = shell.Streams.Information
+            .Where(static record => record.Tags.Contains(WorkerInformationProbeCommand.Tag))
+            .ToList();
+
+        Assert.AreEqual(
+            WorkerInformationProbeCommand.Steps,
+            tagged.Count,
+            "付与したタグが全ての情報レコードに反映されていません。");
+    }
+}
+
+/// <summary>
+/// ワーカースレッドから <see cref="CmdletOutputExtensions.WriteInformationAsync(Cmdlet, object?, string[], CancellationToken)"/>
+/// で情報ストリームに出力する検証用 cmdlet。ワーカー直の <c>WriteInformation</c> は PowerShell に拒否されるため、
+/// エラー無く全レコードが情報ストリームに届くこと自体が出力の元スレッド保証を意味する。
+/// </summary>
+[Cmdlet(VerbsDiagnostic.Test, "WorkerInformation")]
+public sealed class WorkerInformationProbeCommand :
+    Cmdlet
+{
+    public const int Steps = 8;
+
+    public const string Tag = "PSAsync2Test";
+
+    /// <inheritdoc />
+    protected override void ProcessRecord()
+    {
+        this.RunAsyncMethod(this.ProcessRecordAsync);
+    }
+
+    private async PSTask ProcessRecordAsync(
+        CancellationToken cancellationToken)
+    {
+        await Task.Run(
+            async () =>
+            {
+                for (var step = 0; step < Steps; step++)
+                {
+                    await this.WriteInformationAsync(step, [Tag], cancellationToken);
+                }
+            },
+            cancellationToken);
+    }
 }
 
 /// <summary>

@@ -141,6 +141,42 @@ public static class CmdletOutputExtensions
     }
 
     /// <summary>
+    /// メインスレッドで <see cref="Cmdlet.WriteInformation(InformationRecord)"/> を実行し、その完了を待つ。
+    /// </summary>
+    /// <param name="cmdlet">出力元の cmdlet。</param>
+    /// <param name="informationRecord">情報レコード。</param>
+    /// <param name="cancellationToken">出力をキャンセルするトークン。</param>
+    public static Task WriteInformationAsync(
+        this Cmdlet cmdlet,
+        InformationRecord informationRecord,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(cmdlet);
+        ArgumentNullException.ThrowIfNull(informationRecord);
+
+        return PostToPump(cmdlet, () => cmdlet.WriteInformation(informationRecord), cancellationToken);
+    }
+
+    /// <summary>
+    /// メインスレッドで <see cref="Cmdlet.WriteInformation(object, string[])"/> を実行し、その完了を待つ。
+    /// </summary>
+    /// <param name="cmdlet">出力元の cmdlet。</param>
+    /// <param name="messageData">情報ストリームに書き込むデータ。</param>
+    /// <param name="tags">情報レコードに付与するタグの配列。</param>
+    /// <param name="cancellationToken">出力をキャンセルするトークン。</param>
+    public static Task WriteInformationAsync(
+        this Cmdlet cmdlet,
+        object? messageData,
+        string[] tags,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(cmdlet);
+        ArgumentNullException.ThrowIfNull(tags);
+
+        return PostToPump(cmdlet, () => cmdlet.WriteInformation(messageData, tags), cancellationToken);
+    }
+
+    /// <summary>
     /// <paramref name="owner"/> に紐づく現在アクティブなポンプへ <paramref name="action"/> を渡し、
     /// その完了を待つタスクを返す。ポンプが動いていなければ <see cref="InvalidOperationException"/> を投げる。
     /// </summary>
