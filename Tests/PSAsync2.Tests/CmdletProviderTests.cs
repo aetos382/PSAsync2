@@ -49,7 +49,10 @@ public sealed class CmdletProviderTests
         Assert.IsTrue(token.IsCancellationRequested);
     }
 
+    // キャンセルされない限り自然完了しない疑似ワークロードなので無限待機にする。
+    // 実際にハングした場合の安全網としてのみ Timeout を設定する。
     [TestMethod]
+    [Timeout(30_000, CooperativeCancellation = true)]
     public void StopAsyncMethodsで進行中の操作が中断される()
     {
         var testCancellationToken = this._testContext.CancellationToken;
@@ -72,7 +75,7 @@ public sealed class CmdletProviderTests
                 provider,
                 async cancellationToken =>
                 {
-                    await Task.Delay(10_000, cancellationToken);
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
                     reached = true;
                 },
                 testCancellationToken);
@@ -98,9 +101,9 @@ public sealed class CmdletProviderTests
 
         var result = AsyncMethodRunner.RunAsyncMethod(
             provider,
-            async cancellationToken =>
+            async _ =>
             {
-                await Task.Delay(10, cancellationToken);
+                await Task.Yield();
                 return true;
             },
             this._testContext.CancellationToken);
@@ -108,7 +111,10 @@ public sealed class CmdletProviderTests
         Assert.IsTrue(result);
     }
 
+    // キャンセルされない限り自然完了しない疑似ワークロードなので無限待機にする。
+    // 実際にハングした場合の安全網としてのみ Timeout を設定する。
     [TestMethod]
+    [Timeout(30_000, CooperativeCancellation = true)]
     public void 値を返すRunAsyncMethodでも進行中の操作が中断される()
     {
         var testCancellationToken = this._testContext.CancellationToken;
@@ -129,7 +135,7 @@ public sealed class CmdletProviderTests
                 provider,
                 async cancellationToken =>
                 {
-                    await Task.Delay(10_000, cancellationToken);
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
                     return true;
                 },
                 testCancellationToken);

@@ -24,7 +24,7 @@ public sealed class TestAsyncCmdlet :
     {
         this.WriteObject($"開始: ThreadId={Environment.CurrentManagedThreadId}");
 
-        await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
+        await Task.Delay(TimeSpan.Zero, cancellationToken);
 
         this.WriteObject($"完了: ThreadId={Environment.CurrentManagedThreadId}");
     }
