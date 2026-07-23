@@ -2,3 +2,7 @@
 # ルート ディレクトリの .globalconfig で suggestion になっているので
 # Tests/Directory.Build.props で <NoWarn> に指定しても効かない
 dotnet_diagnostic.CS1591.severity = none
+
+# テストメソッドは意図が伝わる日本語名を付けるため、非同期メソッドの "Async" サフィックス必須ルール
+# (.globalconfig の async_methods_should_end_with_async) をテストプロジェクトでは無効化する。
+dotnet_naming_rule.async_methods_should_end_with_async.severity = none

@@ -6,6 +6,7 @@
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <UsePolyfills>true</UsePolyfills>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <NeutralLanguage>en-US</NeutralLanguage>
   </PropertyGroup>
 
   <ItemGroup>

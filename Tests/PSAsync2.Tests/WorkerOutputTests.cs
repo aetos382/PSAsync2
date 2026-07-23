@@ -170,9 +170,9 @@ public sealed class WorkerOutputTests
             .Where(static record => record.Tags.Contains(WorkerInformationProbeCommand.Tag))
             .ToList();
 
-        Assert.AreEqual(
+        Assert.HasCount(
             WorkerInformationProbeCommand.Steps,
-            tagged.Count,
+            tagged,
             "付与したタグが全ての情報レコードに反映されていません。");
     }
 }
@@ -204,7 +204,7 @@ public sealed class WorkerInformationProbeCommand :
             {
                 for (var step = 0; step < Steps; step++)
                 {
-                    await this.WriteInformationAsync(step, [Tag], cancellationToken);
+                    await this.WriteInformationAsync(step, [Tag], cancellationToken).ConfigureAwait(false);
                 }
             },
             cancellationToken);
@@ -241,7 +241,7 @@ public sealed class WorkerOutputProbeCommand :
                 {
                     for (var step = 0; step < Steps; step++)
                     {
-                        await this.WriteObjectAsync(worker, cancellationToken);
+                        await this.WriteObjectAsync(worker, cancellationToken).ConfigureAwait(false);
                     }
                 },
                 cancellationToken));
@@ -269,11 +269,9 @@ public sealed class WorkerShouldProcessProbeCommand :
         CancellationToken cancellationToken)
     {
         var result = await Task.Run(
-            async () => await this.ShouldProcessAsync(
-                "対象アイテム",
-                "警告",
-                "確認",
-                cancellationToken),
+            async () => await this
+                .ShouldProcessAsync("対象アイテム", "警告", "確認", cancellationToken)
+                .ConfigureAwait(false),
             cancellationToken);
 
         // 元スレッド保証があるので、await の継続 (メインスレッド) からそのまま WriteObject できる。
@@ -317,7 +315,7 @@ public sealed class WorkerShouldContinueProbeCommand :
                         $"項目 {i} を続行しますか?",
                         "確認",
                         context,
-                        cancellationToken);
+                        cancellationToken).ConfigureAwait(false);
                 }
 
                 return results;

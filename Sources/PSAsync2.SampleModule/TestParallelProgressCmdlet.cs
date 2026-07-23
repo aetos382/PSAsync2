@@ -76,17 +76,17 @@ public sealed class TestParallelProgressCmdlet :
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            await Task.Delay(this.DelayMilliseconds, cancellationToken);
+            await Task.Delay(this.DelayMilliseconds, cancellationToken).ConfigureAwait(false);
 
             progress.PercentComplete = (int)((double)step * 100 / this.Steps);
 
             // ワーカースレッドの真っ只中から、メインスレッドで WriteProgress を実行してもらう。
-            await this.WriteProgressAsync(progress, cancellationToken);
+            await this.WriteProgressAsync(progress, cancellationToken).ConfigureAwait(false);
         }
 
         progress.PercentComplete = 100;
         progress.RecordType = ProgressRecordType.Completed;
 
-        await this.WriteProgressAsync(progress, cancellationToken);
+        await this.WriteProgressAsync(progress, cancellationToken).ConfigureAwait(false);
     }
 }

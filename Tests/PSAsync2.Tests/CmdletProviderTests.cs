@@ -61,7 +61,7 @@ public sealed class CmdletProviderTests
         _ = Task.Run(
             async () =>
             {
-                await Task.Delay(50, CancellationToken.None);
+                await Task.Delay(50, CancellationToken.None).ConfigureAwait(false);
                 AsyncMethodRunner.StopAsyncMethods(provider);
             },
             testCancellationToken);
@@ -118,7 +118,7 @@ public sealed class CmdletProviderTests
         _ = Task.Run(
             async () =>
             {
-                await Task.Delay(50, CancellationToken.None);
+                await Task.Delay(50, CancellationToken.None).ConfigureAwait(false);
                 AsyncMethodRunner.StopAsyncMethods(provider);
             },
             testCancellationToken);

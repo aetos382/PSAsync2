@@ -14,6 +14,18 @@
     <ProjectReference Include="..\..\Sources\PSAsync2\PSAsync2.csproj" />
   </ItemGroup>
 
+  <!--
+    Analyzer（Suppressor 含む）を analyzer として読み込む。analyzer 参照は ProjectReference 経由では
+    推移伝播しないため、本体（PSAsync2.csproj）が参照していてもテスト側には効かない。ここで直接読み込むことで、
+    テストのソース（Cmdlet の同期メンバ呼び出し等）でも本体と同じ抑制挙動になる。
+    ReferenceOutputAssembly="false" で参照アセンブリには載せない。
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\Analyzers\PSAsync2.Analyzers\PSAsync2.Analyzers.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
   <!-- E2E テストで PowerShell.Create() を使うためランタイム込みで参照する (net10.0 のみ) -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <PackageReference Include="System.Management.Automation" />

@@ -32,7 +32,7 @@ public sealed class PSTaskPumpPostAsyncTests
                     {
                         await pump.PostAsync(
                             () => executionThreadIds.Add(Environment.CurrentManagedThreadId),
-                            cancellationToken);
+                            cancellationToken).ConfigureAwait(false);
                     }
                 }, cancellationToken);
             },
@@ -64,7 +64,7 @@ public sealed class PSTaskPumpPostAsyncTests
                         // メインスレッドで現在のスレッド ID を計算し、その値をワーカーへ返す。
                         var value = await pump.PostAsync(
                             () => Environment.CurrentManagedThreadId,
-                            cancellationToken);
+                            cancellationToken).ConfigureAwait(false);
 
                         results.Add(value);
                     }
@@ -96,7 +96,7 @@ public sealed class PSTaskPumpPostAsyncTests
                     {
                         await pump.PostAsync(
                             () => throw new InvalidOperationException("boom"),
-                            cancellationToken);
+                            cancellationToken).ConfigureAwait(false);
                     }
                     catch (InvalidOperationException ex)
                     {

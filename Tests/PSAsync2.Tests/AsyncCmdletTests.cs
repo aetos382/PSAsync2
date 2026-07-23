@@ -79,7 +79,7 @@ public sealed class AsyncCmdletTests
         var cmdlet = new AllPhasesCommand();
 
         // 一度実行してコンテキストを生成させる。
-        AsyncMethodRunner.RunAsyncMethod(cmdlet, _ => PSTask.CompletedTask);
+        AsyncMethodRunner.RunAsyncMethod(cmdlet, _ => PSTask.CompletedTask, this._testContext.CancellationToken);
         Assert.IsTrue(AsyncOperationContext.TryGet(cmdlet, out _));
 
         cmdlet.Dispose();
@@ -97,6 +97,16 @@ public sealed class AsyncCmdletTests
 
         Assert.IsTrue(cmdlet.Disposed, "派生クラスの Dispose(bool) が呼ばれていません。");
     }
+
+    public AsyncCmdletTests(
+        TestContext testContext)
+    {
+        ArgumentNullException.ThrowIfNull(testContext);
+
+        this._testContext = testContext;
+    }
+
+    private readonly TestContext _testContext;
 
     private static Collection<PSObject> InvokeCommand<TCommand>(
         string verb,

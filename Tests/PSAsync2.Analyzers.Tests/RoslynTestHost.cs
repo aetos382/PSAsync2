@@ -62,12 +62,36 @@ internal static class RoslynTestHost
     /// <summary>
     /// アナライザーを走らせ、報告された診断を返す。
     /// </summary>
-    public static async Task<ImmutableArray<Diagnostic>> RunAnalyzerAsync(
+    public static Task<ImmutableArray<Diagnostic>> RunAnalyzerAsync(
         DiagnosticAnalyzer analyzer,
         Compilation compilation,
         CancellationToken cancellationToken = default)
     {
-        var withAnalyzers = compilation.WithAnalyzers([analyzer]);
+        return RunAnalyzersAsync(compilation, [analyzer], cancellationToken);
+    }
+
+    /// <summary>
+    /// 複数のアナライザー (<see cref="DiagnosticSuppressor"/> を含む) を同時に走らせ、報告された診断を返す。
+    /// </summary>
+    /// <remarks>
+    /// <see cref="DiagnosticSuppressor"/> による抑制を検証するには、抑制対象の診断を出すアナライザーと
+    /// Suppressor を同じ呼び出しに渡す。既定の <c>GetAnalyzerDiagnosticsAsync</c> は抑制済み診断を返さないため、
+    /// <see cref="CompilationWithAnalyzersOptions.ReportSuppressedDiagnostics"/> を有効にして抑制済みのものも
+    /// 受け取り、<see cref="Diagnostic.IsSuppressed"/> で判別できるようにする。
+    /// </remarks>
+    public static async Task<ImmutableArray<Diagnostic>> RunAnalyzersAsync(
+        Compilation compilation,
+        ImmutableArray<DiagnosticAnalyzer> analyzers,
+        CancellationToken cancellationToken = default)
+    {
+        var options = new CompilationWithAnalyzersOptions(
+            options: new AnalyzerOptions([]),
+            onAnalyzerException: null,
+            concurrentAnalysis: true,
+            logAnalyzerExecutionTime: false,
+            reportSuppressedDiagnostics: true);
+
+        var withAnalyzers = compilation.WithAnalyzers(analyzers, options);
 
         return await withAnalyzers
             .GetAnalyzerDiagnosticsAsync(cancellationToken)

@@ -92,7 +92,7 @@ public sealed class AsyncOperationContextTests
         _ = Task.Run(
             async () =>
             {
-                await Task.Delay(50, CancellationToken.None);
+                await Task.Delay(50, CancellationToken.None).ConfigureAwait(false);
                 AsyncMethodRunner.StopAsyncMethods(cmdlet);
             },
             testCancellationToken);
@@ -125,8 +125,8 @@ public sealed class AsyncOperationContextTests
         _ = Task.Run(
             async () =>
             {
-                await Task.Delay(50, CancellationToken.None);
-                userCts.Cancel();
+                await Task.Delay(50, CancellationToken.None).ConfigureAwait(false);
+                await userCts.CancelAsync().ConfigureAwait(false);
             },
             testCancellationToken);
 
@@ -269,7 +269,7 @@ public sealed class AsyncOperationContextTests
         _ = Task.Run(
             async () =>
             {
-                await Task.Delay(50, CancellationToken.None);
+                await Task.Delay(50, CancellationToken.None).ConfigureAwait(false);
                 AsyncMethodRunner.StopAsyncMethods(cmdlet);
             },
             testCancellationToken);
