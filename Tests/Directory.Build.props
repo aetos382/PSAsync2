@@ -2,7 +2,8 @@
   <Import Project="../Directory.Build.props" />
 
   <PropertyGroup>
-    <NoWarn>$(NoWarn);CA1515;CA1707</NoWarn>
+    <NoWarn>$(NoWarn);CA1515;CA1707;TPEXP</NoWarn>
+    <EnableMicrosoftTestingExtensionsGitHubActionsReport>true</EnableMicrosoftTestingExtensionsGitHubActionsReport>
   </PropertyGroup>
 
 </Project>

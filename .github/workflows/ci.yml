@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  build-and-test:
+    # net481 のテストは Windows PowerShell 5.1 ランタイムに依存するため Windows ランナーで実行する
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+
+      - name: Build
+        run: >-
+          dotnet build PSAsync2.slnx
+          --configuration Release
+          --disable-build-servers
+          -p:Version=0.0.0
+          -p:GeneratePackageOnBuild=true
+          -bl:artifacts/log/build.binlog
+
+      - name: Test
+        run: >-
+          dotnet test PSAsync2.slnx
+          --no-build
+          --configuration Release
+          --
+          --report-gh
+          --coverage
+          --coverage-output-format cobertura
+          --results-directory artifacts/log/testresults
+
+      - name: Generate coverage summary
+        uses: danielpalme/ReportGenerator-GitHub-Action@049f7ec958c672fd31d5cc1cb01622dc8d2e23ab # v5.5.10
+        with:
+          reports: artifacts/log/testresults/**/*.cobertura.xml
+          targetdir: artifacts/log/coveragereport
+          reporttypes: MarkdownSummaryGithub
+
+      - name: Append coverage summary to job summary
+        run: >-
+          Get-Content -Path artifacts/log/coveragereport/SummaryGithub.md -Raw |
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload nupkg artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: artifacts/package/release/PSAsync2.0.0.0.nupkg
+          archive: false
+
+      - name: Upload snupkg artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: artifacts/package/release/PSAsync2.0.0.0.snupkg
+          archive: false
+
+      - name: Upload binlog artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: artifacts/log/build.binlog
+          archive: false

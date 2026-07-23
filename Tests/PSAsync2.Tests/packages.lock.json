@@ -61,6 +61,15 @@
           "System.Threading.Tasks.Extensions": "4.6.3"
         }
       },
+      "Microsoft.Testing.Extensions.GitHubActionsReport": {
+        "type": "Direct",
+        "requested": "[1.0.0-alpha.26363.8, )",
+        "resolved": "1.0.0-alpha.26363.8",
+        "contentHash": "QiBUIcPkePJHNt4CfiJHDfUXgcSu1r6/1WVgbGLUFOc3hsAB4v9bqtuLhRyJ07igpUbj0S2DJpUZKqCybNjMHQ==",
+        "dependencies": {
+          "Microsoft.Testing.Platform": "2.3.2"
+        }
+      },
       "Microsoft.Testing.Extensions.TrxReport": {
         "type": "Direct",
         "requested": "[2.3.2, )",
@@ -349,6 +358,15 @@
           "Microsoft.DiaSymReader": "2.2.9",
           "Microsoft.Extensions.DependencyModel": "10.0.8",
           "Microsoft.Testing.Platform": "2.3.0"
+        }
+      },
+      "Microsoft.Testing.Extensions.GitHubActionsReport": {
+        "type": "Direct",
+        "requested": "[1.0.0-alpha.26363.8, )",
+        "resolved": "1.0.0-alpha.26363.8",
+        "contentHash": "QiBUIcPkePJHNt4CfiJHDfUXgcSu1r6/1WVgbGLUFOc3hsAB4v9bqtuLhRyJ07igpUbj0S2DJpUZKqCybNjMHQ==",
+        "dependencies": {
+          "Microsoft.Testing.Platform": "2.3.2"
         }
       },
       "Microsoft.Testing.Extensions.TrxReport": {

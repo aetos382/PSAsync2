@@ -1,0 +1,98 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "リリースするバージョン番号 (例: 1.2.3)"
+        required: true
+        type: string
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  VERSION: ${{ inputs.version }}
+  RELEASE_TAG: v${{ inputs.version }}
+  RELEASE_URL: https://github.com/${{ github.repository }}/releases/tag/v${{ inputs.version }}
+
+jobs:
+  release:
+    # net481 のテストは Windows PowerShell 5.1 ランタイムに依存するため Windows ランナーで実行する
+    runs-on: windows-latest
+
+    steps:
+      - name: Validate version input
+        run: |
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$') {
+            Write-Error "version の形式が不正です(例: 1.2.3, 1.2.3-rc.1): $env:VERSION"
+            exit 1
+          }
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+
+      - name: Build
+        run: >-
+          dotnet build PSAsync2.slnx
+          --configuration Release
+          --no-incremental
+          --disable-build-servers
+          -p:Version=$env:VERSION
+          -p:PackageReleaseNotes=$env:RELEASE_URL
+          -p:GeneratePackageOnBuild=true
+          -bl:artifacts/log/build.binlog
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$env:RELEASE_TAG"
+          --draft
+          --generate-notes
+          --target "${{ github.sha }}"
+          --title "$env:RELEASE_TAG"
+          "artifacts/package/release/PSAsync2.${env:VERSION}.nupkg"
+          "artifacts/package/release/PSAsync2.${env:VERSION}.snupkg"
+
+      - name: Upload nupkg artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: artifacts/package/release/PSAsync2.${{ inputs.version }}.nupkg
+          archive: false
+
+      - name: Upload snupkg artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: artifacts/package/release/PSAsync2.${{ inputs.version }}.snupkg
+          archive: false
+
+      - name: Upload binlog artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: artifacts/log/build.binlog
+          archive: false
+
+      - name: Push to GitHub Packages
+        run: >-
+          dotnet nuget push "artifacts/package/release/PSAsync2.${env:VERSION}.nupkg"
+          --source https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json
+          --api-key ${{ secrets.GITHUB_TOKEN }}
+          --skip-duplicate

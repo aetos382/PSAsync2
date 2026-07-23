@@ -56,12 +56,6 @@
                       ReferenceOutputAssembly="false" />
   </ItemGroup>
 
-  <!--
-    Analyzer / CodeFix の両 DLL を NuGet パッケージの analyzers/dotnet/cs へ同梱する（設計文書 §9.1）。
-    Analyzer は netstandard2.0 単一ターゲットなので TFM ごとに同一 DLL を指す。重複配置を避けるため
-    パッケージ生成が一度だけ行われる代表 TFM のときにのみ実行する。pack の実挙動は Release ビルド
-    （GeneratePackageOnBuild）で検証する。
-  -->
   <PropertyGroup>
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_AddRoslynComponentsToPackage</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
