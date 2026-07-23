@@ -5,6 +5,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+using JetBrains.Annotations;
+
 #if NET9_0_OR_GREATER
 using Lock = System.Threading.Lock;
 #else
@@ -49,6 +51,7 @@ internal sealed class PSTaskPump :
     /// <summary>
     /// 新しいポンプを生成し、現在のスレッドを「メインスレッド」として登録する。
     /// </summary>
+    [MustDisposeResource]
     public static PSTaskPump Install()
     {
         if (Current is not null)
@@ -166,7 +169,7 @@ internal sealed class PSTaskPump :
     /// 積まれている継続 (協調的キャンセルで完了へ向かう MoveNext など) は完了まで実行される。
     /// </summary>
     internal void Run(
-        Func<bool> isCompleted,
+        [InstantHandle] Func<bool> isCompleted,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(isCompleted);
@@ -197,7 +200,8 @@ internal sealed class PSTaskPump :
         }
     }
 
-    private void DrainUntilCompleted(Func<bool> isCompleted)
+    private void DrainUntilCompleted(
+        [InstantHandle] Func<bool> isCompleted)
     {
         while (!isCompleted() && this._queue.TryTake(out var continuation))
         {

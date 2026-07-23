@@ -3,6 +3,8 @@ using System.Management.Automation;
 using System.Management.Automation.Provider;
 using System.Threading;
 
+using JetBrains.Annotations;
+
 namespace PSAsync2;
 
 /// <summary>
@@ -33,6 +35,7 @@ public static class CmdletExtensions
     /// </remarks>
     /// <param name="cmdlet">対象の cmdlet。</param>
     /// <returns>cmdlet 寿命の統合キャンセルトークン。</returns>
+    [MustUseReturnValue]
     public static CancellationToken GetCancellationToken(
         this Cmdlet cmdlet)
     {
@@ -54,6 +57,7 @@ public static class CmdletExtensions
     /// </remarks>
     /// <param name="provider">対象のプロバイダー。</param>
     /// <returns>プロバイダー寿命の統合キャンセルトークン。</returns>
+    [MustUseReturnValue]
     public static CancellationToken GetCancellationToken(
         this CmdletProvider provider)
     {
@@ -72,7 +76,7 @@ public static class CmdletExtensions
     /// <param name="userToken">タイムアウト等、利用者が任意に渡す外部トークン。cmdlet 寿命トークンと結合される。</param>
     public static void RunAsyncMethod(
         this Cmdlet cmdlet,
-        Func<CancellationToken, PSTask> method,
+        [InstantHandle] Func<CancellationToken, PSTask> method,
         CancellationToken userToken = default)
     {
         AsyncMethodRunner.RunAsyncMethod(cmdlet, method, userToken);
@@ -87,9 +91,10 @@ public static class CmdletExtensions
     /// <param name="method">起動する非同期メソッド。</param>
     /// <param name="userToken">タイムアウト等、利用者が任意に渡す外部トークン。cmdlet 寿命トークンと結合される。</param>
     /// <returns><paramref name="method"/> の実行結果。</returns>
+    [MustUseReturnValue]
     public static T RunAsyncMethod<T>(
         this Cmdlet cmdlet,
-        Func<CancellationToken, PSTask<T>> method,
+        [InstantHandle] Func<CancellationToken, PSTask<T>> method,
         CancellationToken userToken = default)
     {
         return AsyncMethodRunner.RunAsyncMethod(cmdlet, method, userToken);
@@ -143,7 +148,7 @@ public static class CmdletExtensions
     /// <param name="userToken">タイムアウト等、利用者が任意に渡す外部トークン。プロバイダー寿命トークンと結合される。</param>
     public static void RunAsyncMethod(
         this CmdletProvider provider,
-        Func<CancellationToken, PSTask> method,
+        [InstantHandle] Func<CancellationToken, PSTask> method,
         CancellationToken userToken = default)
     {
         AsyncMethodRunner.RunAsyncMethod(provider, method, userToken);
@@ -158,9 +163,10 @@ public static class CmdletExtensions
     /// <param name="method">起動する非同期メソッド。</param>
     /// <param name="userToken">タイムアウト等、利用者が任意に渡す外部トークン。プロバイダー寿命トークンと結合される。</param>
     /// <returns><paramref name="method"/> の実行結果。</returns>
+    [MustUseReturnValue]
     public static T RunAsyncMethod<T>(
         this CmdletProvider provider,
-        Func<CancellationToken, PSTask<T>> method,
+        [InstantHandle] Func<CancellationToken, PSTask<T>> method,
         CancellationToken userToken = default)
     {
         return AsyncMethodRunner.RunAsyncMethod(provider, method, userToken);

@@ -94,6 +94,7 @@ public static class AsyncMethodRunner
     /// タイムアウト等、利用者が任意に渡す外部トークン。cmdlet 寿命トークンと結合される。
     /// </param>
     /// <returns><paramref name="method"/> の実行結果。</returns>
+    [MustUseReturnValue]
     public static T RunAsyncMethod<T>(
         Cmdlet cmdlet,
         [InstantHandle] Func<CancellationToken, PSTask<T>> method,
@@ -120,6 +121,7 @@ public static class AsyncMethodRunner
     /// タイムアウト等、利用者が任意に渡す外部トークン。プロバイダー寿命トークンと結合される。
     /// </param>
     /// <returns><paramref name="method"/> の実行結果。</returns>
+    [MustUseReturnValue]
     public static T RunAsyncMethod<T>(
         CmdletProvider provider,
         [InstantHandle] Func<CancellationToken, PSTask<T>> method,
@@ -137,7 +139,7 @@ public static class AsyncMethodRunner
     /// </summary>
     private static void RunWithOwnerLifetime(
         object owner,
-        Func<CancellationToken, PSTask> method,
+        [InstantHandle] Func<CancellationToken, PSTask> method,
         CancellationToken userToken)
     {
         // PS 7.6+ の Cmdlet ではエンジン所有の PipelineStopToken を、コンテキスト生成時 (GetOrCreate) に
@@ -156,9 +158,10 @@ public static class AsyncMethodRunner
     /// <see cref="RunWithOwnerLifetime(object, Func{CancellationToken, PSTask}, CancellationToken)"/> の
     /// 値を返す版。
     /// </summary>
+    [MustUseReturnValue]
     private static T RunWithOwnerLifetime<T>(
         object owner,
-        Func<CancellationToken, PSTask<T>> method,
+        [InstantHandle] Func<CancellationToken, PSTask<T>> method,
         CancellationToken userToken)
     {
         var context = AsyncOperationContext.GetOrCreate(owner);
@@ -236,7 +239,7 @@ public static class AsyncMethodRunner
     }
 
     private static void RunCore(
-        Func<CancellationToken, PSTask> method,
+        [InstantHandle] Func<CancellationToken, PSTask> method,
         CancellationToken cancellationToken,
         AsyncOperationContext? context = null)
     {
@@ -267,8 +270,9 @@ public static class AsyncMethodRunner
         }
     }
 
+    [MustUseReturnValue]
     private static T RunCore<T>(
-        Func<CancellationToken, PSTask<T>> method,
+        [InstantHandle] Func<CancellationToken, PSTask<T>> method,
         CancellationToken cancellationToken,
         AsyncOperationContext? context = null)
     {
