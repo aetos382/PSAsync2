@@ -157,6 +157,45 @@ cmdlet 寿命のキャンセル源（`CancellationTokenSource`）を保持する
 `ConfigureAwait(false)` を付けても継続はメインスレッドに戻る。
 `SynchronizationContext` 方式に対する明確な優位点で、E2E・ユニットの両方で実証済み。
 
+> **設計判断: 標準 `Task` + 独自 `SynchronizationContext`（+ .NET 11 Runtime Async）を採らない理由。**
+>
+> 「カスタム `PSTask` ビルダーをやめ、標準 `Task`/`ValueTask` + 独自 `SynchronizationContext` にすれば、
+> .NET 11 の Runtime Async の恩恵に乗れるのでは」という検討をしたが、**採らない**。判断の根拠は以下。
+>
+> 1. **Runtime Async はカスタムビルダーを壊さないが、乗り換え動機にもならない。** runtime-async 仕様が
+>    最適化するのは戻り値型が `Task` / `ValueTask` / `Task<T>` / `ValueTask<T>` の 4 型に限られ、
+>    `[AsyncMethodBuilder]` を付けたカスタム task-like 型（`PSTask`）は**従来どおりコンパイラ生成の
+>    ステートマシン + ビルダー経路で共存し続ける**（壊れない）。引き換えに得られるのは
+>    「ランタイム最適化（アロケーション削減等）の恩恵を受けられない」ことだけで、I/O バウンドが主で
+>    ホット継続ループを持たない cmdlet 用途では実質的な損失にならない。
+> 2. **`SynchronizationContext` 方式の弱点は Runtime Async 後も残る。** 継続の戻し先は awaiter の
+>    コンテキストキャプチャ依存のままで、runtime-async は SyncContext キャプチャの意味論を変えない。
+>    よって「Runtime Async を見越す」ことは乗り換えの根拠にならない。
+> 3. **壊れるのは利用者自身のコードの `ConfigureAwait(false)` だけ。** 利用者が呼ぶサードパーティ
+>    ライブラリ**内部**の `ConfigureAwait(false)` は、利用者側 await の戻り先に影響しない（安全）。
+>    破れるのは利用者が自コードに書いた `ConfigureAwait(false)` のみ。ここは Analyzer で
+>    「利用者ソースの `.ConfigureAwait(false)` を禁止」すれば ConfigureAwait 起因の穴はほぼ塞げる——
+>    **その限りでは正しい**。それでも下記の理由で PSTask を採る。
+>    - **fail-safe か fail-open か。** PSTask はビルダーが `MoveNext` を必ず `pump.Post` するため、
+>      メインスレッド復帰が**設計として成立**する（利用者が何をしても壊れない）。SyncContext + Analyzer は
+>      「利用者が規約を守れば正しい」で、守り損ねると**静かにワーカースレッドへ落ちる**。失敗モードが
+>      「`WriteObject` 例外」または最悪データ競合という最も診断しづらい種類のバグになる。
+>    - **`ConfigureAwait` 以外の文脈喪失経路を Analyzer は取りこぼす。** SyncContext をキャプチャしない
+>      独自 awaitable の await（`.ConfigureAwait` 呼び出しが存在しないので検出不能）、`Task.Run` /
+>      `ContinueWith(scheduler)` / `TaskCompletionSource` の継続、`await foreach` / `await using` の
+>      ConfigureAwait 版など、経路は `ConfigureAwait(false)` 一つではない。全経路をモデル化する Analyzer は
+>      「1 メソッド呼び出しを禁止する」より遥かに大きく脆い。PSTask はこれら**すべて**に対して継続復帰が効く
+>      （await 後の再開が常にポンプ経由だから）。
+>    - **無規約の設計思想（目標 6）に逆行する。** 「基底クラス継承すら強いない」を掲げながら
+>      「`ConfigureAwait(false)` を書くな」という必須規約を全利用者に課すのは逆行。PSTask なら
+>      利用者は自コードの CPU バウンド区間で `ConfigureAwait(false)` を**自由に使っても正しい**。
+>    - **Analyzer は warning ゆえ suppress 可能**で、保証の代替としては fail-open が二重になる。
+>
+> 結論として、**Analyzer は「メインスレッド保証の代替」ではなく `CA2007` の `DiagnosticSuppressor` として
+> 役割を変えて残す**のが筋（[§9.3](#93-diagnosticsuppressorca1849--ca2007-の抑制)）。PSTask の世界では
+> `ConfigureAwait` は不要（付けても無害）なので、「ConfigureAwait を禁止する Analyzer」ではなく
+> 「ConfigureAwait を気にしなくてよいと教える Suppressor」が正しい立場になる。
+
 ### 行儀の悪いコードからのメインスレッド解放
 
 ポンプの `Take(ct)` がキャンセルで中断されるため、`CancellationToken` を無視して
