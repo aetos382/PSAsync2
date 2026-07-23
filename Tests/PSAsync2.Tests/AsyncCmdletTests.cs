@@ -153,7 +153,7 @@ public sealed class AsyncCmdletProbeCommand :
         await Task.Run(() => { }, cancellationToken);
         this.WriteObject(Environment.CurrentManagedThreadId);
 
-        await Task.Delay(50, cancellationToken);
+        await Task.Delay(TimeSpan.Zero, cancellationToken);
         this.WriteObject(Environment.CurrentManagedThreadId);
 
         await Task.Yield();

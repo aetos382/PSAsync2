@@ -14,13 +14,10 @@ namespace PSAsync2.Tests;
 /// (= IDisposable も基底クラスも無しで) キャンセル連携できることを検証する。
 /// </summary>
 [TestClass]
-// 実 Runspace を BeginInvoke でワーカースレッド上に回し、Stop() 後のキャンセル継続
-// (Task.Delay の OCE → Canceled.Set) がスレッドプールに依存する。他の E2E と並行実行
-// されるとプールが飽和し 5 秒 Wait を踏み抜くため、並列バッチから隔離する。
-[DoNotParallelize]
 public sealed class PipelineStopTokenTests
 {
     [TestMethod]
+    [Timeout(30_000, CooperativeCancellation = true)]
     public void PipelineStopTokenでStopProcessingなしにキャンセルできる()
     {
         var testCancellationToken = this._testContext.CancellationToken;
@@ -35,27 +32,27 @@ public sealed class PipelineStopTokenTests
         using var runspace = RunspaceFactory.CreateRunspace(iss);
         runspace.Open();
 
+        var signal = new PipelineStopProbeSignal();
+
         using var shell = PowerShell.Create();
         shell.Runspace = runspace;
-        shell.AddCommand("Test-PipelineStop");
+        shell.AddCommand("Test-PipelineStop").AddParameter("Signal", signal);
 
         // 別スレッドで非同期に実行し、開始を待ってから Stop する。
         var async = shell.BeginInvoke();
 
-        Assert.IsTrue(
-            PipelineStopProbeCommand.Started.Wait(TimeSpan.FromSeconds(5), testCancellationToken),
-            "cmdlet が開始しませんでした。");
+        // タイムアウトした場合は Timeout 属性の CooperativeCancellation により
+        // OperationCanceledException が送出され、そのままテスト失敗として報告される。
+        signal.Started.Task.Wait(testCancellationToken);
 
         // ユーザーの Ctrl+C 相当。PowerShell がワーカースレッドで停止を伝える。
         shell.Stop();
 
         Assert.IsTrue(
-            PipelineStopProbeCommand.StopTokenCanBeCanceledAtStart,
+            signal.StopTokenCanBeCanceledAtStart,
             "ProcessRecord 開始時に PipelineStopToken.CanBeCanceled が false でした。");
 
-        Assert.IsTrue(
-            PipelineStopProbeCommand.Canceled.Wait(TimeSpan.FromSeconds(5), testCancellationToken),
-            "PipelineStopToken がキャンセルされませんでした。");
+        signal.Canceled.Task.Wait(testCancellationToken);
 
         try
         {
@@ -79,45 +76,55 @@ public sealed class PipelineStopTokenTests
 }
 
 /// <summary>
+/// <see cref="PipelineStopProbeCommand"/> の実行状況を、in-process 実行のテストへ通知するためのシグナル。
+/// テストごとに新しいインスタンスを渡すことで、テスト間の状態共有を避ける。
+/// </summary>
+public sealed class PipelineStopProbeSignal
+{
+    public TaskCompletionSource<bool> Started { get; } =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public TaskCompletionSource<bool> Canceled { get; } =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public bool StopTokenCanBeCanceledAtStart { get; set; }
+}
+
+/// <summary>
 /// StopProcessing も IDisposable も実装せず、PipelineStopToken を明示的に渡しもしない。
 /// ライブラリが RunAsyncMethod(this, ...) の中で PipelineStopToken を自動吸収してキャンセルを受け取る。
 /// </summary>
 [Cmdlet(VerbsDiagnostic.Test, "PipelineStop")]
 public sealed class PipelineStopProbeCommand : Cmdlet
 {
-    public static readonly ManualResetEventSlim Started = new();
-
-    public static readonly ManualResetEventSlim Canceled = new();
-
-#pragma warning disable CA2211 // テスト用
-    public static bool StopTokenCanBeCanceledAtStart;
-#pragma warning restore CA2211
+    [Parameter(Mandatory = true)]
+    public required PipelineStopProbeSignal Signal { get; set; }
 
     /// <inheritdoc />
     protected override void ProcessRecord()
     {
-        Started.Reset();
-        Canceled.Reset();
+        this.Signal.StopTokenCanBeCanceledAtStart = this.PipelineStopToken.CanBeCanceled;
 
-        StopTokenCanBeCanceledAtStart = this.PipelineStopToken.CanBeCanceled;
-
-        AsyncMethodRunner.RunAsyncMethod(this, this.ProcessRecordAsync);
+        try
+        {
+            AsyncMethodRunner.RunAsyncMethod(this, this.ProcessRecordAsync);
+        }
+        catch (OperationCanceledException)
+        {
+            // ポンプ自身の Take() が先に中断される経路と、Task.Delay 側の継続が中断される経路の
+            // どちらが勝っても検知できるよう、ここで一元的にシグナルする。
+            this.Signal.Canceled.TrySetResult(true);
+            throw;
+        }
     }
 
     private async PSTask ProcessRecordAsync(CancellationToken cancellationToken)
     {
-        Started.Set();
+        this.Signal.Started.TrySetResult(true);
 
-        try
-        {
-            // cancellationToken を尊重して長時間待機。停止されれば OCE で抜ける。
-            await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            Canceled.Set();
-            throw;
-        }
+        // cancellationToken を尊重して待機し、停止されれば OCE で抜ける。
+        // キャンセルされない限り自然完了しないことが本質なので無限待機にする。
+        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
     }
 }
 

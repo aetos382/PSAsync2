@@ -57,7 +57,7 @@ public sealed partial class TestProvider :
         string path,
         CancellationToken cancellationToken)
     {
-        await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
+        await Task.Delay(TimeSpan.Zero, cancellationToken);
 
         this.WriteItemObject($"item: {path} (ThreadId={Environment.CurrentManagedThreadId})", path, false);
     }
