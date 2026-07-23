@@ -49,8 +49,10 @@ public sealed class AsyncCmdletOverridesTests
     }
 
 #pragma warning disable CA1812
-    private sealed class NoOverrideCmdlet :
-        AsyncCmdlet;
+
+#pragma warning disable PSA1005
+    private sealed class NoOverrideCmdlet : AsyncCmdlet;
+#pragma warning restore PSA1005
 
     private sealed class ProcessOnlyOverrideCmdlet :
         AsyncCmdlet

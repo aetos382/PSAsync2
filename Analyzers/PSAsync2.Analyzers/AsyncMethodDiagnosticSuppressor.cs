@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Threading;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -116,53 +115,12 @@ public sealed class AsyncMethodDiagnosticSuppressor :
 
         var semanticModel = context.GetSemanticModel(awaitExpression.SyntaxTree);
 
-        if (!IsInPSTaskReturningFunction(awaitExpression, semanticModel, context.Compilation, context.CancellationToken))
+        if (!AsyncFunctionContext.IsInPSTaskReturningFunction(awaitExpression, semanticModel, context.Compilation, context.CancellationToken))
         {
             return;
         }
 
         context.ReportSuppression(Suppression.Create(ConfigureAwaitSuppression, diagnostic));
-    }
-
-    /// <summary>
-    /// <paramref name="node"/> を字句的に囲む最も内側の async 関数 (メソッド・ラムダ・ローカル関数) の
-    /// 戻り値型が <c>PSTask</c> / <c>PSTask&lt;T&gt;</c> かどうかを判定する。
-    /// </summary>
-    private static bool IsInPSTaskReturningFunction(
-        SyntaxNode node,
-        SemanticModel semanticModel,
-        Compilation compilation,
-        CancellationToken cancellationToken)
-    {
-        foreach (var ancestor in node.Ancestors())
-        {
-            switch (ancestor)
-            {
-                case AnonymousFunctionExpressionSyntax lambda:
-                    return IsPSTaskReturningSymbol(semanticModel.GetSymbolInfo(lambda, cancellationToken).Symbol, compilation);
-
-                case LocalFunctionStatementSyntax localFunction:
-                    return IsPSTaskReturningSymbol(semanticModel.GetDeclaredSymbol(localFunction, cancellationToken), compilation);
-
-                case MethodDeclarationSyntax method:
-                    return IsPSTaskReturningSymbol(semanticModel.GetDeclaredSymbol(method, cancellationToken), compilation);
-
-                default:
-                    break;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// <paramref name="symbol"/> がメソッドで、その戻り値型が <c>PSTask</c> / <c>PSTask&lt;T&gt;</c> かどうかを判定する。
-    /// </summary>
-    private static bool IsPSTaskReturningSymbol(
-        ISymbol? symbol,
-        Compilation compilation)
-    {
-        return symbol is IMethodSymbol method && IsPSTaskType(method.ReturnType, compilation);
     }
 
     /// <summary>
@@ -202,6 +160,18 @@ public sealed class AsyncMethodDiagnosticSuppressor :
     }
 
     /// <summary>
+    /// <paramref name="containingType"/> が <c>Cmdlet</c> そのものかどうかを
+    /// 判定する。同期出力メンバ (<c>WriteObject</c> / <c>ShouldProcess</c> 等) はいずれも <c>Cmdlet</c> に宣言されている。
+    /// 派生型に利用者が独自定義した同期メソッドまで巻き込まないよう、宣言型は <c>Cmdlet</c> 完全一致に限定する。
+    /// </summary>
+    private static bool IsDeclaredOnCmdlet(
+        INamedTypeSymbol? containingType,
+        Compilation compilation)
+    {
+        return CmdletSymbols.MatchesAnyWellKnownType(compilation, WellKnownTypeNames.Cmdlet, containingType);
+    }
+
+    /// <summary>
     /// 診断の報告位置に対応する構文ノードを取得する。取得できなければ <c>null</c>。
     /// </summary>
     private static SyntaxNode? GetNodeForDiagnostic(
@@ -216,64 +186,5 @@ public sealed class AsyncMethodDiagnosticSuppressor :
         var root = tree.GetRoot();
 
         return root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
-    }
-
-    /// <summary>
-    /// <paramref name="type"/> が <c>PSTask</c> または <c>PSTask&lt;T&gt;</c> かどうかを判定する。
-    /// </summary>
-    private static bool IsPSTaskType(
-        ITypeSymbol? type,
-        Compilation compilation)
-    {
-        if (type is not INamedTypeSymbol namedType)
-        {
-            return false;
-        }
-
-        return MatchesAnyWellKnownType(compilation, WellKnownTypeNames.PSTask, namedType)
-            || MatchesAnyWellKnownType(compilation, WellKnownTypeNames.PSTaskOfT, namedType.OriginalDefinition);
-    }
-
-    /// <summary>
-    /// <paramref name="containingType"/> が <c>Cmdlet</c> そのものかどうかを
-    /// 判定する。同期出力メンバ (<c>WriteObject</c> / <c>ShouldProcess</c> 等) はいずれも <c>Cmdlet</c> に宣言されている。
-    /// 派生型に利用者が独自定義した同期メソッドまで巻き込まないよう、宣言型は <c>Cmdlet</c> 完全一致に限定する。
-    /// </summary>
-    private static bool IsDeclaredOnCmdlet(
-        INamedTypeSymbol? containingType,
-        Compilation compilation)
-    {
-        return MatchesAnyWellKnownType(compilation, WellKnownTypeNames.Cmdlet, containingType);
-    }
-
-    /// <summary>
-    /// <paramref name="symbol"/> が、<paramref name="metadataName"/> のメタデータ名を持つ型のいずれかと一致するかを判定する。
-    /// </summary>
-    /// <remarks>
-    /// 単数形の <see cref="Compilation.GetTypeByMetadataName(string)"/> は、同名の型が複数アセンブリに定義されて
-    /// 曖昧になると<b>不在の場合と区別できず</b> <c>null</c> を返す。<c>System.Management.Automation</c> のように
-    /// SDK / 参照パックの構成次第で複数アセンブリに現れ得る型では、これが正しい PSAsync2 コードでの抑制漏れ
-    /// (誤発火) を招く。<see cref="Compilation.GetTypesByMetadataName(string)"/> は一致する全候補を返すため、
-    /// そのいずれかと一致すれば真とすることで曖昧性による取りこぼしを防ぐ。
-    /// </remarks>
-    private static bool MatchesAnyWellKnownType(
-        Compilation compilation,
-        string metadataName,
-        ISymbol? symbol)
-    {
-        if (symbol is null)
-        {
-            return false;
-        }
-
-        foreach (var candidate in compilation.GetTypesByMetadataName(metadataName))
-        {
-            if (SymbolEqualityComparer.Default.Equals(symbol, candidate))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

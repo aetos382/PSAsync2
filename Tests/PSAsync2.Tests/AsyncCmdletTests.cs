@@ -211,6 +211,8 @@ public sealed class AllPhasesCommand :
     }
 }
 
+#pragma warning disable PSA1005
+
 /// <summary>派生クラスの Dispose(bool) が base.Dispose() 経由で呼ばれることを確認する cmdlet。</summary>
 [UsedImplicitly]
 internal sealed class DisposeProbeCommand :
@@ -225,5 +227,7 @@ internal sealed class DisposeProbeCommand :
         base.Dispose(disposing);
     }
 }
+
+#pragma warning restore
 
 #endif

@@ -20,6 +20,11 @@ csharp_preserve_single_line_statements = false
 
 dotnet_analyzer_diagnostic.severity = warning
 
+# ArgumentNullException.ThrowIfNull を「引数の null 検証メソッド」として CA1062 に認識させる。
+# これで ThrowIfNull(arg) 済みの引数を以降で参照しても CA1062 が誤発火しない。
+# 同名メソッドを巻き込まないよう、完全修飾名 (シンボルのドキュメント ID 形式) で指定する。
+dotnet_code_quality.CA1062.null_check_validation_methods = M:System.ArgumentNullException.ThrowIfNull(System.Object,System.String)
+
 dotnet_diagnostic.CS1591.severity = suggestion
 
 dotnet_diagnostic.CA1852.severity = suggestion

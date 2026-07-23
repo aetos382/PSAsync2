@@ -13,4 +13,46 @@ internal static class WellKnownTypeNames
 
     /// <summary><c>System.Management.Automation.Cmdlet</c>。</summary>
     public const string Cmdlet = "System.Management.Automation.Cmdlet";
+
+    /// <summary><c>System.Management.Automation.Provider.CmdletProvider</c>。</summary>
+    public const string CmdletProvider = "System.Management.Automation.Provider.CmdletProvider";
+
+    /// <summary>非同期メソッドのエントリポイント <c>PSAsync2.AsyncMethodRunner</c>。</summary>
+    public const string AsyncMethodRunner = "PSAsync2.AsyncMethodRunner";
+
+    /// <summary>糖衣拡張メソッドを提供する <c>PSAsync2.CmdletExtensions</c>。</summary>
+    public const string CmdletExtensions = "PSAsync2.CmdletExtensions";
+
+    /// <summary>オプションの <c>Cmdlet</c> 基底クラス <c>PSAsync2.AsyncCmdlet</c>。</summary>
+    public const string AsyncCmdlet = "PSAsync2.AsyncCmdlet";
+
+    /// <summary>オプションの <c>PSCmdlet</c> 基底クラス <c>PSAsync2.AsyncPSCmdlet</c>。</summary>
+    public const string AsyncPSCmdlet = "PSAsync2.AsyncPSCmdlet";
+
+    /// <summary><c>Cmdlet</c> がパイプライン停止トークンを公開するプロパティ名。層 1 の機能検出に使う。</summary>
+    public const string PipelineStopToken = "PipelineStopToken";
+
+    /// <summary>非同期メソッドを起動する糖衣・静的メソッド名。</summary>
+    public const string RunAsyncMethod = "RunAsyncMethod";
+
+    /// <summary>停止を非同期メソッドへ波及させるメソッド名。</summary>
+    public const string StopAsyncMethods = "StopAsyncMethods";
+
+    /// <summary>PowerShell のパイプライン停止フック名。</summary>
+    public const string StopProcessing = "StopProcessing";
+
+    /// <summary><c>BeginProcessing</c> の非同期版メソッド名。</summary>
+    public const string BeginProcessingAsync = "BeginProcessingAsync";
+
+    /// <summary><c>ProcessRecord</c> の非同期版メソッド名。</summary>
+    public const string ProcessRecordAsync = "ProcessRecordAsync";
+
+    /// <summary><c>EndProcessing</c> の非同期版メソッド名。</summary>
+    public const string EndProcessingAsync = "EndProcessingAsync";
+
+    /// <summary><c>System.Runtime.CompilerServices.ConfigureAwaitOptions</c> を受けるものも含む <c>ConfigureAwait</c> メソッド名。</summary>
+    public const string ConfigureAwait = "ConfigureAwait";
+
+    /// <summary><c>ConfigureAwait(ConfigureAwaitOptions)</c> の引数型 <c>System.Threading.Tasks.ConfigureAwaitOptions</c>。</summary>
+    public const string ConfigureAwaitOptions = "System.Threading.Tasks.ConfigureAwaitOptions";
 }

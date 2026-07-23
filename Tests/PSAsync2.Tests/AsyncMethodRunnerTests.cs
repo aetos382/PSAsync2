@@ -98,6 +98,8 @@ public sealed class AsyncMethodRunnerTests
             {
                 threadIds.Add(Environment.CurrentManagedThreadId);
 
+#pragma warning disable PSA1004
+
                 // うっかり ConfigureAwait(false) を付けても、継続はメインスレッドに戻ること。
                 await Task.Run(() => { }, cancellationToken).ConfigureAwait(false);
                 threadIds.Add(Environment.CurrentManagedThreadId);
@@ -107,6 +109,8 @@ public sealed class AsyncMethodRunnerTests
 
                 await Task.Yield();
                 threadIds.Add(Environment.CurrentManagedThreadId);
+
+#pragma warning restore
             },
             this._testContext.CancellationToken);
 

@@ -66,4 +66,49 @@
     <value>Synchronous Cmdlet APIs are meant to be called on the main thread (the original-thread guarantee), so replacing them with asynchronous variants is unnecessary.</value>
     <comment>Justification shown for the suppression of CA1849 on synchronous Cmdlet member calls.</comment>
   </data>
+  <data name="PSA1001Title" xml:space="preserve">
+    <value>Cmdlet using RunAsyncMethod does not wire up StopProcessing</value>
+  </data>
+  <data name="PSA1001Message" xml:space="preserve">
+    <value>This Cmdlet calls RunAsyncMethod but does not override StopProcessing; before PowerShell 7.6 (net10.0) pipeline stops will not be propagated to the async operation</value>
+  </data>
+  <data name="PSA1001Description" xml:space="preserve">
+    <value>Before PowerShell 7.6 (net10.0), where the PipelineStopToken is not automatically absorbed, a Cmdlet that runs asynchronous work with RunAsyncMethod must override StopProcessing and call StopAsyncMethods(this) so that pipeline stop requests cancel the running async operation.</value>
+  </data>
+  <data name="PSA1002Title" xml:space="preserve">
+    <value>StopProcessing does not call StopAsyncMethods</value>
+  </data>
+  <data name="PSA1002Message" xml:space="preserve">
+    <value>StopProcessing is overridden but its body does not call StopAsyncMethods(this), so pipeline stops will not cancel the running async operation</value>
+  </data>
+  <data name="PSA1002Description" xml:space="preserve">
+    <value>Overriding StopProcessing only helps if the override calls StopAsyncMethods(this); otherwise the cancellation token driving the async operation is never signaled and pipeline stop requests have no effect.</value>
+  </data>
+  <data name="PSA1003Title" xml:space="preserve">
+    <value>CmdletProvider using RunAsyncMethod must override StopProcessing</value>
+  </data>
+  <data name="PSA1003Message" xml:space="preserve">
+    <value>This CmdletProvider calls RunAsyncMethod but does not override StopProcessing; CmdletProvider has no PipelineStopToken, so stops cannot be propagated to the async operation</value>
+  </data>
+  <data name="PSA1003Description" xml:space="preserve">
+    <value>Unlike Cmdlet, CmdletProvider never exposes a PipelineStopToken and the engine does not absorb stops for it on any PowerShell version. A provider that runs asynchronous work with RunAsyncMethod must therefore always override StopProcessing and call StopAsyncMethods(this).</value>
+  </data>
+  <data name="PSA1004Title" xml:space="preserve">
+    <value>Redundant ConfigureAwait in a PSTask-returning function</value>
+  </data>
+  <data name="PSA1004Message" xml:space="preserve">
+    <value>ConfigureAwait has no effect inside a function returning PSTask / PSTask&lt;T&gt; because the builder always posts the continuation back to the main thread</value>
+  </data>
+  <data name="PSA1004Description" xml:space="preserve">
+    <value>PSTaskMethodBuilder posts continuations back to the main thread regardless of the awaited value's awaiter, so ConfigureAwait(false) inside a PSTask-returning async function neither changes where execution resumes nor avoids capturing a context. The call is redundant and can be removed.</value>
+  </data>
+  <data name="PSA1005Title" xml:space="preserve">
+    <value>Async base class is inherited but no async method is overridden</value>
+  </data>
+  <data name="PSA1005Message" xml:space="preserve">
+    <value>This type inherits AsyncCmdlet / AsyncPSCmdlet but does not override any of BeginProcessingAsync, ProcessRecordAsync, or EndProcessingAsync</value>
+  </data>
+  <data name="PSA1005Description" xml:space="preserve">
+    <value>Deriving from AsyncCmdlet / AsyncPSCmdlet is only useful when at least one asynchronous method is overridden. A type that overrides none of them gains nothing from the base class and likely intended to override an *Async method.</value>
+  </data>
 </root>

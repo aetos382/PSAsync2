@@ -66,4 +66,49 @@
     <value>同期の Cmdlet API はメインスレッドで呼び出すのが正しい (元スレッド保証) ため、非同期版へ置き換える必要はありません。</value>
     <comment>Cmdlet の同期メンバ呼び出しに対する CA1849 抑制の理由として表示される文言。</comment>
   </data>
+  <data name="PSA1001Title" xml:space="preserve">
+    <value>RunAsyncMethod を使う Cmdlet が StopProcessing をオーバーライドしていません</value>
+  </data>
+  <data name="PSA1001Message" xml:space="preserve">
+    <value>この Cmdlet は RunAsyncMethod を呼び出していますが StopProcessing をオーバーライドしていません。PowerShell 7.6 (net10.0) より前ではパイプラインの停止が非同期操作に伝播しません</value>
+  </data>
+  <data name="PSA1001Description" xml:space="preserve">
+    <value>PipelineStopToken が自動吸収される PowerShell 7.6 (net10.0) より前では、RunAsyncMethod で非同期処理を実行する Cmdlet は StopProcessing をオーバーライドして StopAsyncMethods(this) を呼び出し、パイプラインの停止要求で実行中の非同期操作をキャンセルできるようにする必要があります。</value>
+  </data>
+  <data name="PSA1002Title" xml:space="preserve">
+    <value>StopProcessing が StopAsyncMethods を呼び出していません</value>
+  </data>
+  <data name="PSA1002Message" xml:space="preserve">
+    <value>StopProcessing をオーバーライドしていますが本体で StopAsyncMethods(this) を呼び出していないため、パイプラインの停止で実行中の非同期操作がキャンセルされません</value>
+  </data>
+  <data name="PSA1002Description" xml:space="preserve">
+    <value>StopProcessing のオーバーライドは、その本体で StopAsyncMethods(this) を呼び出して初めて意味を持ちます。呼び出さない場合、非同期操作を駆動するキャンセルトークンが通知されず、パイプラインの停止要求は効果を持ちません。</value>
+  </data>
+  <data name="PSA1003Title" xml:space="preserve">
+    <value>RunAsyncMethod を使う CmdletProvider は StopProcessing をオーバーライドする必要があります</value>
+  </data>
+  <data name="PSA1003Message" xml:space="preserve">
+    <value>この CmdletProvider は RunAsyncMethod を呼び出していますが StopProcessing をオーバーライドしていません。CmdletProvider には PipelineStopToken が無いため、停止を非同期操作へ伝播できません</value>
+  </data>
+  <data name="PSA1003Description" xml:space="preserve">
+    <value>Cmdlet とは異なり、CmdletProvider は PipelineStopToken を公開せず、どの PowerShell バージョンでもエンジンが停止を吸収しません。したがって、RunAsyncMethod で非同期処理を実行するプロバイダーは常に StopProcessing をオーバーライドして StopAsyncMethods(this) を呼び出す必要があります。</value>
+  </data>
+  <data name="PSA1004Title" xml:space="preserve">
+    <value>PSTask を返す関数内の冗長な ConfigureAwait</value>
+  </data>
+  <data name="PSA1004Message" xml:space="preserve">
+    <value>ビルダーが常に継続をメインスレッドへ戻すため、PSTask / PSTask&lt;T&gt; を返す関数内では ConfigureAwait は効果を持ちません</value>
+  </data>
+  <data name="PSA1004Description" xml:space="preserve">
+    <value>PSTaskMethodBuilder は await した値の awaiter を問わず継続をメインスレッドへ戻すため、PSTask を返す非同期関数内の ConfigureAwait(false) は実行の再開先を変えることも、コンテキストのキャプチャを回避することもありません。この呼び出しは冗長であり、削除できます。</value>
+  </data>
+  <data name="PSA1005Title" xml:space="preserve">
+    <value>非同期基底クラスを継承していますが非同期メソッドを 1 つもオーバーライドしていません</value>
+  </data>
+  <data name="PSA1005Message" xml:space="preserve">
+    <value>この型は AsyncCmdlet / AsyncPSCmdlet を継承していますが、BeginProcessingAsync・ProcessRecordAsync・EndProcessingAsync のいずれもオーバーライドしていません</value>
+  </data>
+  <data name="PSA1005Description" xml:space="preserve">
+    <value>AsyncCmdlet / AsyncPSCmdlet の継承は、少なくとも 1 つの非同期メソッドをオーバーライドして初めて役に立ちます。いずれもオーバーライドしない型は基底クラスから何も得られておらず、*Async メソッドをオーバーライドし忘れている可能性が高いです。</value>
+  </data>
 </root>
