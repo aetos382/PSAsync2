@@ -91,7 +91,6 @@ public static class CmdletExtensions
     /// <param name="method">起動する非同期メソッド。</param>
     /// <param name="userToken">タイムアウト等、利用者が任意に渡す外部トークン。cmdlet 寿命トークンと結合される。</param>
     /// <returns><paramref name="method"/> の実行結果。</returns>
-    [MustUseReturnValue]
     public static T RunAsyncMethod<T>(
         this Cmdlet cmdlet,
         [InstantHandle] Func<CancellationToken, PSTask<T>> method,
@@ -163,7 +162,6 @@ public static class CmdletExtensions
     /// <param name="method">起動する非同期メソッド。</param>
     /// <param name="userToken">タイムアウト等、利用者が任意に渡す外部トークン。プロバイダー寿命トークンと結合される。</param>
     /// <returns><paramref name="method"/> の実行結果。</returns>
-    [MustUseReturnValue]
     public static T RunAsyncMethod<T>(
         this CmdletProvider provider,
         [InstantHandle] Func<CancellationToken, PSTask<T>> method,
