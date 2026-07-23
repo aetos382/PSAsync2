@@ -347,8 +347,7 @@ public static class CmdletOutputExtensions
     {
         if (!AsyncOperationContext.TryGet(owner, out var context) || !context.TryGetActivePump(out var pump))
         {
-            throw new InvalidOperationException(
-                "非同期の出力 API は RunAsyncMethod の実行中 (ポンプが動作中) にのみ呼び出せます。");
+            throw new InvalidOperationException(Messages.PumpNotRunning);
         }
 
         return pump;

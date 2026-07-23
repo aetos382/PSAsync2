@@ -56,8 +56,7 @@ internal sealed class PSTaskPump :
     {
         if (Current is not null)
         {
-            throw new InvalidOperationException(
-                "別の PSTaskPump が既にこのスレッドで実行中です。ネストした RunAsyncMethod はサポートされません。");
+            throw new InvalidOperationException(Messages.NestedPumpNotSupported);
         }
 
         var pump = new PSTaskPump();
@@ -176,8 +175,7 @@ internal sealed class PSTaskPump :
 
         if (Thread.CurrentThread != this._pumpThread)
         {
-            throw new InvalidOperationException(
-                "PSTaskPump.Run はポンプを生成したスレッドから呼び出す必要があります。");
+            throw new InvalidOperationException(Messages.PumpRunOnWrongThread);
         }
 
         while (!isCompleted())

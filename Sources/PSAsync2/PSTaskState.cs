@@ -60,7 +60,7 @@ internal sealed class PSTaskState<T>
         if (!this.IsCompleted)
         {
             throw new InvalidOperationException(
-                "非同期処理が完了する前に GetResult が呼び出されました。");
+                Messages.GetResultBeforeCompletion);
         }
 
         this._exception?.Throw();

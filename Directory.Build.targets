@@ -9,6 +9,12 @@
     <Compile Include="$(MSBuildThisFileDirectory)Polyfills\**\*.cs" LinkBase="Polyfills" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Update="**\*.resx">
+      <ClassName>$(RootNamespace).%(Filename)</ClassName>
+    </EmbeddedResource>
+  </ItemGroup>
+
   <PropertyGroup Condition="'$(RestorePackagesWithLockFile)' == 'true' and '$(ContinuousIntegrationBuild)' == 'true'">
     <RestoreLockedMode>true</RestoreLockedMode>
   </PropertyGroup>
