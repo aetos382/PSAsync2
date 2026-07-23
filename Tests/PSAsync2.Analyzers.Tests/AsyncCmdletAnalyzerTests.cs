@@ -43,6 +43,9 @@ public sealed class AsyncCmdletAnalyzerTests
             {
                 public class Cmdlet
                 {
+                    protected virtual void BeginProcessing() { }
+                    protected virtual void ProcessRecord() { }
+                    protected virtual void EndProcessing() { }
                     public virtual void StopProcessing() { }
                     {{pipelineStopToken}}
                 }
@@ -131,6 +134,9 @@ public sealed class AsyncCmdletAnalyzerTests
                     protected virtual PSTask ProcessRecordAsync(CancellationToken ct) => default;
                     protected virtual PSTask EndProcessingAsync(CancellationToken ct) => default;
                 }
+
+                [AttributeUsage(AttributeTargets.Class, Inherited = false)]
+                public sealed class AsyncCmdletAttribute : Attribute { }
             }
             """;
     }
@@ -389,7 +395,98 @@ public sealed class AsyncCmdletAnalyzerTests
     }
 
     [TestMethod]
-    public void 診断は5つ宣言されている()
+    public async Task AsyncCmdlet属性の型で同期フェーズが手書きだが配線していないとPSA1006が出る()
+    {
+        // ProcessRecordAsync を書きつつ ProcessRecord を手書きし、その本体で RunAsyncMethod を呼んでいない。
+        // Generator は手書き ProcessRecord があると生成をスキップするので、ProcessRecordAsync が死ぬ。
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            [PSAsync2.AsyncCmdlet]
+            partial class C : System.Management.Automation.Cmdlet
+            {
+                PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+
+                protected override void ProcessRecord() { }
+            }
+            """;
+
+        await AssertReportedAsync(source, DiagnosticIds.AsyncPhaseNotWired).ConfigureAwait(false);
+    }
+
+    [TestMethod]
+    public async Task AsyncCmdlet属性の型で手書き同期フェーズがRunAsyncMethodを配線していればPSA1006は出ない()
+    {
+        // 手書き ProcessRecord が RunAsyncMethod(this.ProcessRecordAsync) を呼んでいれば正しく配線されている。
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            [PSAsync2.AsyncCmdlet]
+            partial class C : System.Management.Automation.Cmdlet
+            {
+                PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+
+                protected override void ProcessRecord() => this.RunAsyncMethod(this.ProcessRecordAsync);
+            }
+            """;
+
+        await AssertNoneReportedAsync(source).ConfigureAwait(false);
+    }
+
+    [TestMethod]
+    public async Task AsyncCmdlet属性の型で同期フェーズを手書きしなければPSA1006は出ない()
+    {
+        // 手書き ProcessRecord が無ければ Generator が配線を生成するので ProcessRecordAsync は死なない。
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            [PSAsync2.AsyncCmdlet]
+            partial class C : System.Management.Automation.Cmdlet
+            {
+                PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+            }
+            """;
+
+        await AssertNoneReportedAsync(source).ConfigureAwait(false);
+    }
+
+    [TestMethod]
+    public async Task AsyncCmdlet属性が無ければ同期フェーズが手書きでもPSA1006は出ない()
+    {
+        // 属性が無ければ Generator は関与せず、手書き同期フェーズは利用者の意図した実装。診断の前提が成り立たない。
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            partial class C : System.Management.Automation.Cmdlet
+            {
+                PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+
+                protected override void ProcessRecord() { }
+            }
+            """;
+
+        await AssertNoneReportedAsync(source).ConfigureAwait(false);
+    }
+
+    [TestMethod]
+    public async Task AsyncCmdlet属性の型で別フェーズを手書きしていても対象フェーズが配線済みならPSA1006は出ない()
+    {
+        // BeginProcessingAsync は書かず同期 BeginProcessing のみ (フェーズ独立で対象外)、
+        // ProcessRecord は正しく配線。どのフェーズにも死んだ *Async が無い。
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            [PSAsync2.AsyncCmdlet]
+            partial class C : System.Management.Automation.Cmdlet
+            {
+                PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+
+                protected override void BeginProcessing() { }
+
+                protected override void ProcessRecord() => this.RunAsyncMethod(this.ProcessRecordAsync);
+            }
+            """;
+
+        await AssertNoneReportedAsync(source).ConfigureAwait(false);
+    }
+
+    [TestMethod]
+    public void 診断は6つ宣言されている()
     {
         var analyzer = new AsyncCmdletAnalyzer();
 
@@ -404,6 +501,7 @@ public sealed class AsyncCmdletAnalyzerTests
             DiagnosticIds.ProviderStopProcessingRequired,
             DiagnosticIds.RedundantConfigureAwait,
             DiagnosticIds.NoAsyncPhaseOverridden,
+            DiagnosticIds.AsyncPhaseNotWired,
         ];
 
         Assert.AreSequenceEqual(expected, ids, Microsoft.VisualStudio.TestTools.UnitTesting.SequenceOrder.InAnyOrder);

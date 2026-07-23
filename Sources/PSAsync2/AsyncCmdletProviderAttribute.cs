@@ -5,7 +5,7 @@ namespace PSAsync2;
 
 /// <summary>
 /// この <see cref="CmdletProvider"/> の同期メンバから、対応する <c>*Async</c> メソッドへの
-/// <see cref="AsyncMethodRunner"/> 配線を Source Generator に生成させる、マーカー属性。
+/// <see cref="CmdletExtensions"/> の <c>RunAsyncMethod</c> 配線を Source Generator に生成させる、マーカー属性。
 /// </summary>
 /// <remarks>
 /// <para>

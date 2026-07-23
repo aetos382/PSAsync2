@@ -25,6 +25,7 @@ namespace PSAsync2.Analyzers;
 /// <item><b>PSA1003</b>: <c>RunAsyncMethod(this, …)</c> を使う <c>CmdletProvider</c> が <c>StopProcessing</c> をオーバーライドしていない (全環境で必須)。</item>
 /// <item><b>PSA1004</b>: <c>PSTask</c> / <c>PSTask&lt;T&gt;</c> を返す async 関数内の await に冗長な <c>ConfigureAwait</c> を付けている。</item>
 /// <item><b>PSA1005</b>: <c>AsyncCmdlet</c> / <c>AsyncPSCmdlet</c> を継承しているのに <c>*Async</c> メソッドを 1 つもオーバーライドしていない。</item>
+/// <item><b>PSA1006</b>: <c>[AsyncCmdlet]</c> 型で、あるフェーズの <c>{Phase}Async</c> と手書き同期 <c>{Phase}()</c> が両方あり、同期側が <c>RunAsyncMethod</c> を呼ばず <c>{Phase}Async</c> が死んでいる。</item>
 /// </list>
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -39,6 +40,7 @@ public sealed class AsyncCmdletAnalyzer :
         DiagnosticDescriptors.ProviderStopProcessingRequired,
         DiagnosticDescriptors.RedundantConfigureAwait,
         DiagnosticDescriptors.NoAsyncPhaseOverridden,
+        DiagnosticDescriptors.AsyncPhaseNotWired,
     ];
 
     /// <inheritdoc />
@@ -78,6 +80,9 @@ public sealed class AsyncCmdletAnalyzer :
         }
 
         AnalyzeNoAsyncPhaseOverridden(context, classDeclaration, typeSymbol);
+
+        // PSA1006: [AsyncCmdlet] 型で、あるフェーズの *Async と手書き同期版が両方あり配線が死んでいる。
+        AnalyzeAsyncPhaseNotWired(context, classDeclaration, typeSymbol);
 
         // RunAsyncMethod を型内で呼んでいなければ、この型は PSAsync2 を使っておらず停止配線の検査対象外。
         if (!UsesRunAsyncMethod(context.SemanticModel, classDeclaration, compilation, context.CancellationToken))
@@ -168,6 +173,64 @@ public sealed class AsyncCmdletAnalyzer :
         context.ReportDiagnostic(Diagnostic.Create(
             DiagnosticDescriptors.NoAsyncPhaseOverridden,
             classDeclaration.Identifier.GetLocation()));
+    }
+
+    /// <summary>
+    /// PSA1006: <c>[AsyncCmdlet]</c> を付けた型で、あるフェーズについて <c>{Phase}Async</c> と手書きの同期 <c>{Phase}()</c> の
+    /// 両方が宣言されており (Source Generator は同期側を生成できない)、かつ手書き同期側が
+    /// <c>RunAsyncMethod(this.{Phase}Async)</c> を呼んでいないため <c>{Phase}Async</c> が死んでいる型を報告する。
+    /// </summary>
+    private static void AnalyzeAsyncPhaseNotWired(
+        SyntaxNodeAnalysisContext context,
+        ClassDeclarationSyntax classDeclaration,
+        INamedTypeSymbol typeSymbol)
+    {
+        // Generator の起動条件と揃える: [AsyncCmdlet] が付いていなければ配線生成が起きず、この診断の前提も成り立たない。
+        if (!HasAsyncCmdletAttribute(context.Compilation, typeSymbol))
+        {
+            return;
+        }
+
+        CheckPhase(context, classDeclaration, WellKnownTypeNames.ProcessRecordAsync, WellKnownTypeNames.ProcessRecord);
+        CheckPhase(context, classDeclaration, WellKnownTypeNames.BeginProcessingAsync, WellKnownTypeNames.BeginProcessing);
+        CheckPhase(context, classDeclaration, WellKnownTypeNames.EndProcessingAsync, WellKnownTypeNames.EndProcessing);
+
+        static void CheckPhase(
+            SyntaxNodeAnalysisContext context,
+            ClassDeclarationSyntax classDeclaration,
+            string asyncMethodName,
+            string syncMethodName)
+        {
+            var compilation = context.Compilation;
+            var semanticModel = context.SemanticModel;
+            var cancellationToken = context.CancellationToken;
+
+            // {Phase}Async (CancellationToken を 1 つ受け PSTask を返す) が宣言されていなければ対象外。
+            if (!DeclaresAsyncPhase(classDeclaration, asyncMethodName, semanticModel, compilation, cancellationToken))
+            {
+                return;
+            }
+
+            // 手書きの同期 {Phase}() が無ければ Generator が配線を生成するので死なない (対象外)。
+            var syncMethod = FindSyncPhaseOverride(classDeclaration, syncMethodName, semanticModel, cancellationToken);
+            if (syncMethod is null)
+            {
+                return;
+            }
+
+            // 手書き同期側が RunAsyncMethod(this.{Phase}Async) を呼んでいれば正しく配線されている (対象外)。
+            if (CallsRunAsyncMethodWith(syncMethod, asyncMethodName, semanticModel, compilation, cancellationToken))
+            {
+                return;
+            }
+
+            // ここまで来たら {Phase}Async は死んでいる。手書き同期側の識別子位置に報告する。
+            context.ReportDiagnostic(Diagnostic.Create(
+                DiagnosticDescriptors.AsyncPhaseNotWired,
+                syncMethod.Identifier.GetLocation(),
+                asyncMethodName,
+                syncMethodName));
+        }
     }
 
     /// <summary>
@@ -323,6 +386,158 @@ public sealed class AsyncCmdletAnalyzer :
 
         return CmdletSymbols.MatchesAnyWellKnownType(compilation, WellKnownTypeNames.AsyncMethodRunner, declaringType)
             || CmdletSymbols.MatchesAnyWellKnownType(compilation, WellKnownTypeNames.CmdletExtensions, declaringType);
+    }
+
+    /// <summary>
+    /// この型に <c>[AsyncCmdlet]</c> 属性が付いているかを判定する。
+    /// </summary>
+    private static bool HasAsyncCmdletAttribute(
+        Compilation compilation,
+        INamedTypeSymbol typeSymbol)
+    {
+        foreach (var attribute in typeSymbol.GetAttributes())
+        {
+            if (CmdletSymbols.MatchesAnyWellKnownType(compilation, WellKnownTypeNames.AsyncCmdletAttribute, attribute.AttributeClass))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// このクラス宣言が <paramref name="asyncMethodName"/> という名前の、<c>CancellationToken</c> を 1 つ受け取り
+    /// <c>PSTask</c> / <c>PSTask&lt;T&gt;</c> を返すメソッドを宣言しているかを判定する。
+    /// </summary>
+    private static bool DeclaresAsyncPhase(
+        ClassDeclarationSyntax classDeclaration,
+        string asyncMethodName,
+        SemanticModel semanticModel,
+        Compilation compilation,
+        CancellationToken cancellationToken)
+    {
+        foreach (var method in classDeclaration.Members.OfType<MethodDeclarationSyntax>())
+        {
+            if (method.Identifier.ValueText != asyncMethodName)
+            {
+                continue;
+            }
+
+            if (semanticModel.GetDeclaredSymbol(method, cancellationToken) is { Parameters.Length: 1 } methodSymbol &&
+                methodSymbol.Parameters[0].Type is INamedTypeSymbol { Name: "CancellationToken" } &&
+                CmdletSymbols.IsPSTaskType(methodSymbol.ReturnType, compilation))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// このクラス宣言が <paramref name="syncMethodName"/> という名前の (引数無しの) 同期フェーズをオーバーライドしていれば、
+    /// その宣言構文を返す。無ければ <c>null</c>。
+    /// </summary>
+    private static MethodDeclarationSyntax? FindSyncPhaseOverride(
+        ClassDeclarationSyntax classDeclaration,
+        string syncMethodName,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken)
+    {
+        foreach (var method in classDeclaration.Members.OfType<MethodDeclarationSyntax>())
+        {
+            if (method.Identifier.ValueText != syncMethodName)
+            {
+                continue;
+            }
+
+            if (semanticModel.GetDeclaredSymbol(method, cancellationToken) is { IsOverride: true, Parameters.IsEmpty: true })
+            {
+                return method;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// <paramref name="method"/> の本体で <c>RunAsyncMethod(this.{asyncMethodName})</c> (静的または糖衣拡張) を
+    /// 呼んでいるかを判定する。引数として渡されているメソッドグループが対象の <paramref name="asyncMethodName"/> を
+    /// 指していることまで確認する。
+    /// </summary>
+    private static bool CallsRunAsyncMethodWith(
+        MethodDeclarationSyntax method,
+        string asyncMethodName,
+        SemanticModel semanticModel,
+        Compilation compilation,
+        CancellationToken cancellationToken)
+    {
+        foreach (var invocation in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            if (!IsRunAsyncMethodCall(invocation, semanticModel, compilation, cancellationToken))
+            {
+                continue;
+            }
+
+            foreach (var argument in invocation.ArgumentList.Arguments)
+            {
+                if (ReferencesMethod(argument.Expression, asyncMethodName, semanticModel, cancellationToken))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// <paramref name="expression"/> が <paramref name="asyncMethodName"/> という名前のメソッド (メソッドグループ) を
+    /// 指しているかを判定する。<c>this.ProcessRecordAsync</c> のようなメソッドグループ参照、および
+    /// <c>ct =&gt; this.ProcessRecordAsync(ct)</c> のようなラムダの両方を、シンボル解決で拾う。
+    /// </summary>
+    private static bool ReferencesMethod(
+        ExpressionSyntax expression,
+        string asyncMethodName,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken)
+    {
+        // メソッドグループ (this.ProcessRecordAsync) は GetSymbolInfo が候補を返す。
+        var symbolInfo = semanticModel.GetSymbolInfo(expression, cancellationToken);
+
+        foreach (var candidate in Candidates(symbolInfo))
+        {
+            if (candidate is IMethodSymbol { Name: var name } && name == asyncMethodName)
+            {
+                return true;
+            }
+        }
+
+        // ラムダ (ct => this.ProcessRecordAsync(ct)) の場合は本体の呼び出しを辿る。
+        foreach (var invocation in expression.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            if (semanticModel.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol { Name: var name } &&
+                name == asyncMethodName)
+            {
+                return true;
+            }
+        }
+
+        return false;
+
+        static System.Collections.Generic.IEnumerable<ISymbol> Candidates(SymbolInfo symbolInfo)
+        {
+            if (symbolInfo.Symbol is not null)
+            {
+                yield return symbolInfo.Symbol;
+            }
+
+            foreach (var candidate in symbolInfo.CandidateSymbols)
+            {
+                yield return candidate;
+            }
+        }
     }
 
     /// <summary>

@@ -11,7 +11,13 @@ namespace PSAsync2;
 /// PowerShell の同期メソッド (ProcessRecord など) から非同期メソッドを起動し、
 /// その継続を呼び出し元スレッド上で実行するためのエントリポイント。
 /// </summary>
-public static class AsyncMethodRunner
+/// <remarks>
+/// この型は<b>内部実装</b>であり、利用者向けの公開入口は <see cref="CmdletExtensions"/> の拡張メソッド
+/// (<c>this.RunAsyncMethod(...)</c> / <c>this.StopAsyncMethods()</c>) と、オプションの基底クラス
+/// <see cref="AsyncCmdlet"/> / <see cref="AsyncPSCmdlet"/>、および <c>[AsyncCmdlet]</c> を入口にした
+/// Source Generator が生成する配線である。それらはいずれも最終的にこの型へ委譲する。
+/// </remarks>
+internal static class AsyncMethodRunner
 {
     /// <summary>
     /// <paramref name="method"/> を <paramref name="cmdlet"/> の寿命に紐づけて起動し、完了するまで

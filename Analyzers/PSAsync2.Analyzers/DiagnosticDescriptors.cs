@@ -73,6 +73,18 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Info);
 
     /// <summary>
+    /// PSA1006: <c>[AsyncCmdlet]</c> の型で <c>{Phase}Async</c> と手書き同期 <c>{Phase}()</c> の両方があり、
+    /// 手書き同期側が <c>RunAsyncMethod(this.{Phase}Async)</c> を呼んでいないため <c>{Phase}Async</c> が死んでいる。
+    /// </summary>
+    public static readonly DiagnosticDescriptor AsyncPhaseNotWired = Create(
+        DiagnosticIds.AsyncPhaseNotWired,
+        nameof(Messages.PSA1006Title),
+        nameof(Messages.PSA1006Message),
+        nameof(Messages.PSA1006Description),
+        ReliabilityCategory,
+        DiagnosticSeverity.Warning);
+
+    /// <summary>
     /// リソースからタイトル・メッセージ・説明を引いて <see cref="DiagnosticDescriptor"/> を生成する。
     /// </summary>
     private static DiagnosticDescriptor Create(

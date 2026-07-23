@@ -111,6 +111,15 @@
   <data name="PSA1005Description" xml:space="preserve">
     <value>Deriving from AsyncCmdlet / AsyncPSCmdlet is only useful when at least one asynchronous method is overridden. A type that overrides none of them gains nothing from the base class and likely intended to override an *Async method.</value>
   </data>
+  <data name="PSA1006Title" xml:space="preserve">
+    <value>Async phase method is declared but never wired up</value>
+  </data>
+  <data name="PSA1006Message" xml:space="preserve">
+    <value>{0} is declared, but the hand-written synchronous {1} does not call RunAsyncMethod(this.{0}); because the [AsyncCmdlet] generator cannot generate {1} when it is already declared, {0} is never invoked</value>
+  </data>
+  <data name="PSA1006Description" xml:space="preserve">
+    <value>When a type marked with [AsyncCmdlet] declares both an async phase method and its own synchronous phase override, the Source Generator cannot emit the synchronous wiring (that would be a duplicate definition). If the hand-written synchronous override does not itself call RunAsyncMethod(this.{Phase}Async), the async method is dead code that never runs. Either remove the synchronous override so the generator can wire it, or call RunAsyncMethod(this.{Phase}Async) from the override.</value>
+  </data>
   <data name="CodeFixWireStopProcessingTitle" xml:space="preserve">
     <value>Override StopProcessing to call StopAsyncMethods(this)</value>
     <comment>Title of the code fix that adds a StopProcessing override wiring up StopAsyncMethods (PSA1001 / PSA1003).</comment>

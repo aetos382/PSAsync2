@@ -23,6 +23,9 @@ internal static class WellKnownTypeNames
     /// <summary>糖衣拡張メソッドを提供する <c>PSAsync2.CmdletExtensions</c>。</summary>
     public const string CmdletExtensions = "PSAsync2.CmdletExtensions";
 
+    /// <summary>Source Generator の起動条件となるマーカー属性 <c>PSAsync2.AsyncCmdletAttribute</c>。</summary>
+    public const string AsyncCmdletAttribute = "PSAsync2.AsyncCmdletAttribute";
+
     /// <summary>オプションの <c>Cmdlet</c> 基底クラス <c>PSAsync2.AsyncCmdlet</c>。</summary>
     public const string AsyncCmdlet = "PSAsync2.AsyncCmdlet";
 
@@ -40,6 +43,15 @@ internal static class WellKnownTypeNames
 
     /// <summary>PowerShell のパイプライン停止フック名。</summary>
     public const string StopProcessing = "StopProcessing";
+
+    /// <summary>同期フェーズ <c>BeginProcessing</c> のメソッド名。</summary>
+    public const string BeginProcessing = "BeginProcessing";
+
+    /// <summary>同期フェーズ <c>ProcessRecord</c> のメソッド名。</summary>
+    public const string ProcessRecord = "ProcessRecord";
+
+    /// <summary>同期フェーズ <c>EndProcessing</c> のメソッド名。</summary>
+    public const string EndProcessing = "EndProcessing";
 
     /// <summary><c>BeginProcessing</c> の非同期版メソッド名。</summary>
     public const string BeginProcessingAsync = "BeginProcessingAsync";

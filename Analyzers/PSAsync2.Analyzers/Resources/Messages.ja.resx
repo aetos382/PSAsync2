@@ -111,6 +111,15 @@
   <data name="PSA1005Description" xml:space="preserve">
     <value>AsyncCmdlet / AsyncPSCmdlet の継承は、少なくとも 1 つの非同期メソッドをオーバーライドして初めて役に立ちます。いずれもオーバーライドしない型は基底クラスから何も得られておらず、*Async メソッドをオーバーライドし忘れている可能性が高いです。</value>
   </data>
+  <data name="PSA1006Title" xml:space="preserve">
+    <value>非同期フェーズメソッドが宣言されていますが配線されていません</value>
+  </data>
+  <data name="PSA1006Message" xml:space="preserve">
+    <value>{0} が宣言されていますが、手書きの同期 {1} が RunAsyncMethod(this.{0}) を呼び出していません。[AsyncCmdlet] のジェネレーターは {1} が既に宣言されていると生成できないため、{0} はどこからも呼び出されません</value>
+  </data>
+  <data name="PSA1006Description" xml:space="preserve">
+    <value>[AsyncCmdlet] を付けた型が、非同期フェーズメソッドと自前の同期フェーズオーバーライドの両方を宣言している場合、Source Generator は同期側の配線を生成できません (重複定義になるため)。手書きの同期オーバーライドが自身で RunAsyncMethod(this.{Phase}Async) を呼び出していないと、非同期メソッドは実行されないデッドコードになります。ジェネレーターに配線させるなら同期オーバーライドを削除するか、そのオーバーライドから RunAsyncMethod(this.{Phase}Async) を呼び出してください。</value>
+  </data>
   <data name="CodeFixWireStopProcessingTitle" xml:space="preserve">
     <value>StopProcessing をオーバーライドして StopAsyncMethods(this) を呼び出す</value>
     <comment>StopAsyncMethods を呼ぶ StopProcessing オーバーライドを追加するコード修正 (PSA1001 / PSA1003) のタイトル。</comment>

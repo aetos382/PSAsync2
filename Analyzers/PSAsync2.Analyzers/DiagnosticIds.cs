@@ -54,4 +54,12 @@ internal static class DiagnosticIds
     /// 基底クラスの継承が無意味になっていることを報告する診断の ID。
     /// </summary>
     public const string NoAsyncPhaseOverridden = Prefix + "1005";
+
+    /// <summary>
+    /// <c>[AsyncCmdlet]</c> を付けた型が、あるフェーズについて <c>{Phase}Async</c> と手書きの同期 <c>{Phase}()</c> の
+    /// 両方を宣言しており (Source Generator は同期側を生成できない)、かつ手書きの同期側が
+    /// <c>RunAsyncMethod(this.{Phase}Async)</c> を呼んでいないため、<c>{Phase}Async</c> がどこからも呼ばれず
+    /// 死んでいることを報告する診断の ID。手書き同期側が正しく配線していれば報告しない。
+    /// </summary>
+    public const string AsyncPhaseNotWired = Prefix + "1006";
 }
