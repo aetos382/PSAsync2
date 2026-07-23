@@ -5,4 +5,19 @@ dotnet_diagnostic.CS1591.severity = none
 
 # テストメソッドは意図が伝わる日本語名を付けるため、非同期メソッドの "Async" サフィックス必須ルール
 # (.globalconfig の async_methods_should_end_with_async) をテストプロジェクトでは無効化する。
+#
+# severity 単独上書き (状態 B) は CLI では効くが IDE では効かなかった。IDE は symbols/style を伴わない
+# severity 単独の命名ルール上書きを不完全な規則とみなしグローバル定義を残すと見られる。そこで
+# symbols/style/severity を揃えた完全な規則定義として書き直し severity = none にする。
+#
+# style 名は .globalconfig と重複しない専用名にすること。命名 style エンティティは「名前」で共有される
+# ため、ここで .globalconfig 既存の style 名 (pascal_case 等) を再定義すると、その style を使う
+# .globalconfig の全ルール (型・メソッド・定数の命名規則) を巻き添えに書き換えてしまう (実測で確認)。
+# 専用名なら継承元が無いので required_suffix 等の任意プロパティを打ち消す必要もなく、capitalization
+# だけ書けばよい (severity=none なのでその値も評価されない形式的なプレースホルダ)。
+dotnet_naming_symbols.async_methods.applicable_kinds = method, local_function
+dotnet_naming_symbols.async_methods.required_modifiers = async
+dotnet_naming_style.unenforced_placeholder.capitalization = pascal_case
+dotnet_naming_rule.async_methods_should_end_with_async.symbols = async_methods
+dotnet_naming_rule.async_methods_should_end_with_async.style = unenforced_placeholder
 dotnet_naming_rule.async_methods_should_end_with_async.severity = none
