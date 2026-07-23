@@ -9,6 +9,7 @@
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="Tests/PSAsync2.Analyzers.Tests/PSAsync2.Analyzers.Tests.csproj" />
+    <Project Path="Tests/PSAsync2.CodeFixes.Tests/PSAsync2.CodeFixes.Tests.csproj" />
     <Project Path="Tests/PSAsync2.Tests/PSAsync2.Tests.csproj" />
   </Folder>
 </Solution>

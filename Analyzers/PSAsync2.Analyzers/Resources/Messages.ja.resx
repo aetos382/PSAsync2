@@ -111,4 +111,12 @@
   <data name="PSA1005Description" xml:space="preserve">
     <value>AsyncCmdlet / AsyncPSCmdlet の継承は、少なくとも 1 つの非同期メソッドをオーバーライドして初めて役に立ちます。いずれもオーバーライドしない型は基底クラスから何も得られておらず、*Async メソッドをオーバーライドし忘れている可能性が高いです。</value>
   </data>
+  <data name="CodeFixWireStopProcessingTitle" xml:space="preserve">
+    <value>StopProcessing をオーバーライドして StopAsyncMethods(this) を呼び出す</value>
+    <comment>StopAsyncMethods を呼ぶ StopProcessing オーバーライドを追加するコード修正 (PSA1001 / PSA1003) のタイトル。</comment>
+  </data>
+  <data name="CodeFixCallStopAsyncMethodsTitle" xml:space="preserve">
+    <value>StopProcessing で StopAsyncMethods(this) を呼び出す</value>
+    <comment>既存の StopProcessing 本体に StopAsyncMethods(this) の呼び出しを追加するコード修正 (PSA1002) のタイトル。</comment>
+  </data>
 </root>

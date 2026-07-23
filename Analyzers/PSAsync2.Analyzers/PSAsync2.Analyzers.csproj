@@ -23,6 +23,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="PSAsync2.Analyzers.Tests" />
+    <InternalsVisibleTo Include="PSAsync2.CodeFixes" />
+    <InternalsVisibleTo Include="PSAsync2.CodeFixes.Tests" />
   </ItemGroup>
 
 </Project>

@@ -111,4 +111,12 @@
   <data name="PSA1005Description" xml:space="preserve">
     <value>Deriving from AsyncCmdlet / AsyncPSCmdlet is only useful when at least one asynchronous method is overridden. A type that overrides none of them gains nothing from the base class and likely intended to override an *Async method.</value>
   </data>
+  <data name="CodeFixWireStopProcessingTitle" xml:space="preserve">
+    <value>Override StopProcessing to call StopAsyncMethods(this)</value>
+    <comment>Title of the code fix that adds a StopProcessing override wiring up StopAsyncMethods (PSA1001 / PSA1003).</comment>
+  </data>
+  <data name="CodeFixCallStopAsyncMethodsTitle" xml:space="preserve">
+    <value>Call StopAsyncMethods(this) in StopProcessing</value>
+    <comment>Title of the code fix that adds a StopAsyncMethods(this) call to an existing StopProcessing body (PSA1002).</comment>
+  </data>
 </root>
