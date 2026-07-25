@@ -275,9 +275,8 @@ public sealed class AsyncMethodDiagnosticSuppressorTests
             .Select(static s => s.SuppressedDiagnosticId)
             .ToImmutableHashSet();
 
-        CollectionAssert.AreEquivalent(
-            ExpectedSuppressedIds,
-            suppressedIds.ToArray());
+        Assert.AreSequenceEqual(
+            ExpectedSuppressedIds, suppressedIds.ToArray(), Microsoft.VisualStudio.TestTools.UnitTesting.SequenceOrder.InAnyOrder);
     }
 
     /// <summary>
@@ -290,7 +289,7 @@ public sealed class AsyncMethodDiagnosticSuppressorTests
     {
         var compilation = RoslynTestHost.CreateCompilation(source);
 
-        var analyzers = ImmutableArray.Create<DiagnosticAnalyzer>(
+        var analyzers = ImmutableArray.Create(
             stubAnalyzer,
             new AsyncMethodDiagnosticSuppressor());
 

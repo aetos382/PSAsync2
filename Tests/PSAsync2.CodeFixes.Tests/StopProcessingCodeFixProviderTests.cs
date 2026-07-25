@@ -104,7 +104,7 @@ public sealed class StopProcessingCodeFixProviderTests
 
         var fixedSource = await ApplyAsync(source, DiagnosticIds.StopProcessingNotWired).ConfigureAwait(false);
 
-        StringAssert.Contains(fixedSource, "protected override void StopProcessing() => this.StopAsyncMethods();", System.StringComparison.Ordinal);
+        Assert.Contains("protected override void StopProcessing() => this.StopAsyncMethods();", fixedSource, System.StringComparison.Ordinal);
     }
 
     [TestMethod]
@@ -122,7 +122,7 @@ public sealed class StopProcessingCodeFixProviderTests
 
         var fixedSource = await ApplyAsync(source, DiagnosticIds.ProviderStopProcessingRequired).ConfigureAwait(false);
 
-        StringAssert.Contains(fixedSource, "protected override void StopProcessing() => this.StopAsyncMethods();", System.StringComparison.Ordinal);
+        Assert.Contains("protected override void StopProcessing() => this.StopAsyncMethods();", fixedSource, System.StringComparison.Ordinal);
     }
 
     [TestMethod]
@@ -142,7 +142,7 @@ public sealed class StopProcessingCodeFixProviderTests
 
         var fixedSource = await ApplyAsync(source, DiagnosticIds.StopAsyncMethodsNotCalled).ConfigureAwait(false);
 
-        StringAssert.Contains(fixedSource, "this.StopAsyncMethods();", System.StringComparison.Ordinal);
+        Assert.Contains("this.StopAsyncMethods();", fixedSource, System.StringComparison.Ordinal);
     }
 
     [TestMethod]
@@ -165,9 +165,9 @@ public sealed class StopProcessingCodeFixProviderTests
 
         var fixedSource = await ApplyAsync(source, DiagnosticIds.StopAsyncMethodsNotCalled).ConfigureAwait(false);
 
-        StringAssert.Contains(fixedSource, "this.StopAsyncMethods();", System.StringComparison.Ordinal);
+        Assert.Contains("this.StopAsyncMethods();", fixedSource, System.StringComparison.Ordinal);
         // 既存の副作用は残す。
-        StringAssert.Contains(fixedSource, "_flag = 1;", System.StringComparison.Ordinal);
+        Assert.Contains("_flag = 1;", fixedSource, System.StringComparison.Ordinal);
     }
 
     /// <summary>
