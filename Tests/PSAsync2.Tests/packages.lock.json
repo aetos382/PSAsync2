@@ -78,13 +78,13 @@
       },
       "System.Management.Automation": {
         "type": "Direct",
-        "requested": "[7.6.3, )",
-        "resolved": "7.6.3",
-        "contentHash": "UOYpko3cUccGmUp3ipeOz1NTiyEDPqAZz2nzAvpkq2k8Ld8CMpp4c6fcLwR60hwBgftkU9Ag7azBbe2PUVq3Xg==",
+        "requested": "[7.6.4, )",
+        "resolved": "7.6.4",
+        "contentHash": "ZsrGEiNc3d8JVFnQDwcZ7+hDBgzzrQ5WbwQ9H7GuFL9jtIOHGN37PYn5WcNN/fi7PhPCoPESkvLXF0269owzEg==",
         "dependencies": {
           "Microsoft.ApplicationInsights": "2.23.0",
           "Microsoft.Management.Infrastructure": "3.0.0",
-          "Microsoft.PowerShell.CoreCLR.Eventing": "7.6.3",
+          "Microsoft.PowerShell.CoreCLR.Eventing": "7.6.4",
           "Microsoft.PowerShell.Native": "700.0.0",
           "Microsoft.Security.Extensions": "1.4.0",
           "Microsoft.Win32.Registry.AccessControl": "10.0.5",
@@ -136,8 +136,8 @@
       },
       "Microsoft.PowerShell.CoreCLR.Eventing": {
         "type": "Transitive",
-        "resolved": "7.6.3",
-        "contentHash": "HDFDWMZyztrT+tp55pgZSsKtwm+Ue4NE2gF8DsPGU6066YawfXVcTUUjHbEbhRxIdXj5pECps3XVJwujLQ9vnA==",
+        "resolved": "7.6.4",
+        "contentHash": "M5v99AOfSi8BK46YYrteoOTQrxm0pIkD/3eaZitP+a6UsPiObq6I0gWfwbH6ROftjth5v5KHIJuKlY9oR4ruhg==",
         "dependencies": {
           "System.Diagnostics.EventLog": "10.0.5"
         }
