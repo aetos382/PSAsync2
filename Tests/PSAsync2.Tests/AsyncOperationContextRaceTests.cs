@@ -66,7 +66,7 @@ public sealed class AsyncOperationContextRaceTests
 
         // コールバックを解放すると Cancel が完了し、続いて Dispose も完了する。
         allowCallbackToFinish.Set();
-        Task.Run(disposeThread.Join).Wait(testCancellationToken);
+        Task.Run(disposeThread.Join, testCancellationToken).Wait(testCancellationToken);
         Assert.IsTrue(callbackCompleted);
 
         worker.GetAwaiter().GetResult();

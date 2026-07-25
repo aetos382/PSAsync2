@@ -6,7 +6,7 @@ namespace PSAsync2;
 /// <summary>
 /// <see cref="CmdletOutputExtensions.ShouldProcessAsync(Cmdlet, string, string, string, System.Threading.CancellationToken)"/>
 /// の結果。<see cref="Cmdlet.ShouldProcess(string, string, string, out ShouldProcessReason)"/> が返す
-/// 真偽値と <see cref="System.Management.Automation.ShouldProcessReason"/> をまとめて保持する。
+/// 真偽値と <see cref="ShouldProcessReason"/> をまとめて保持する。
 /// </summary>
 /// <remarks>
 /// <para>
