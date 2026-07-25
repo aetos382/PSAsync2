@@ -4,12 +4,14 @@
     <TargetFramework>netstandard2.0</TargetFramework>
     <IsRoslynComponent>true</IsRoslynComponent>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
-    <UsePolyfills>true</UsePolyfills>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <NeutralLanguage>en-US</NeutralLanguage>
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Aetos.CSharpPolyfills">
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp">
       <PrivateAssets>all</PrivateAssets>
       <ExcludeAssets>runtime</ExcludeAssets>

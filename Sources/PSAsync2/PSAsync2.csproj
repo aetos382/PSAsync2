@@ -11,10 +11,6 @@
     <InternalsVisibleTo Include="PSAsync2.Tests" />
   </ItemGroup>
 
-  <PropertyGroup Condition="'$(TargetFramework)' == 'net481' OR '$(TargetFramework)' == 'netstandard2.0'">
-    <UsePolyfills>true</UsePolyfills>
-  </PropertyGroup>
-
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <PackageReference Include="System.Management.Automation">
       <PrivateAssets>all</PrivateAssets>
@@ -40,6 +36,13 @@
     <PackageReference Include="System.Threading.Tasks.Extensions" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Aetos.CSharpPolyfills">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
   <!--
     自作の Roslyn コンポーネントを PSAsync2 から参照する。
     - Analyzers はドッグフーディング（PSAsync2 自身の解析）も兼ねて Analyzer として適用する。
@@ -49,11 +52,8 @@
     ProjectReference にしておくことで pack 前に両 DLL が確実にビルドされる。
   -->
   <ItemGroup>
-    <ProjectReference Include="..\..\Analyzers\PSAsync2.Analyzers\PSAsync2.Analyzers.csproj"
-                      OutputItemType="Analyzer"
-                      ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\..\Analyzers\PSAsync2.CodeFixes\PSAsync2.CodeFixes.csproj"
-                      ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\Analyzers\PSAsync2.Analyzers\PSAsync2.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\Analyzers\PSAsync2.CodeFixes\PSAsync2.CodeFixes.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <PropertyGroup>

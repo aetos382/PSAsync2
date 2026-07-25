@@ -5,10 +5,6 @@
     </AssemblyAttribute>
   </ItemGroup>
 
-  <ItemGroup Condition="'$(UsePolyfills)' == 'true'">
-    <Compile Include="$(MSBuildThisFileDirectory)Polyfills\**\*.cs" LinkBase="Polyfills" />
-  </ItemGroup>
-
   <ItemGroup>
     <EmbeddedResource Update="**\*.resx">
       <ClassName>$(RootNamespace).%(Filename)</ClassName>
