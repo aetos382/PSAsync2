@@ -4,9 +4,9 @@
     ".NETStandard,Version=v2.0": {
       "Aetos.CSharpPolyfills": {
         "type": "Direct",
-        "requested": "[0.1.1, )",
-        "resolved": "0.1.1",
-        "contentHash": "Yl74Y/6Bq4k0L+I/AlPM2yOqqbBWDLwufDa26IJOWlkMUL8LA5xR3Ejzyrv9ZwZsOC78eSvcNekPAXGkj7TqbA=="
+        "requested": "[0.1.2, )",
+        "resolved": "0.1.2",
+        "contentHash": "KeFIVECF+cLrfvgDcnFyHA+LM0JYTvs60jp6SUwi7svnQS2vGlXY5x7shHRt2zImYoB5J4WUkWeXVJqHxanT4Q=="
       },
       "JetBrains.Annotations": {
         "type": "Direct",
