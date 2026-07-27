@@ -8,7 +8,7 @@ namespace PSAsync2.Analyzers.Tests;
 
 /// <summary>
 /// <see cref="AsyncCmdletGenerator" /> が <c>[AsyncCmdlet]</c> 付き <c>partial</c> cmdlet に対して
-/// 同期フェーズ配線 (と旧環境向けの <c>StopProcessing</c> 配線) を正しく生成することを検証する。
+/// 同期フェーズのオーバーライド (と旧環境向けの <c>StopProcessing</c> のオーバーライド) を正しく生成することを検証する。
 /// </summary>
 /// <remarks>
 /// PowerShell / PSAsync2 本体の参照には依存せず、必要な型の最小定義をテストソースに埋め込む (設計文書 §9.5)。
@@ -51,9 +51,14 @@ public sealed class AsyncCmdletGeneratorTests
             {
                 public readonly struct PSTask { }
 
+                // PSTask<T> を返すフェーズを生成対象外にすることの検証に要る。定義が無いとエラー型として解決され、
+                // 「トリガ判定が PSTask 限定である」ことではなく「型が見つからない」ことをテストしてしまう。
+                public readonly struct PSTask<T> { }
+
                 public static class CmdletExtensions
                 {
                     public static void RunAsyncMethod(this Cmdlet cmdlet, Func<CancellationToken, PSTask> method) { }
+                    public static void RunAsyncMethod<T>(this Cmdlet cmdlet, Func<CancellationToken, PSTask<T>> method) { }
                     public static void StopAsyncMethods(this Cmdlet cmdlet) { }
                 }
 
@@ -64,7 +69,7 @@ public sealed class AsyncCmdletGeneratorTests
     }
 
     [TestMethod]
-    public void ProcessRecordAsyncを書いた新環境の型にはProcessRecord配線だけ生成される()
+    public void ProcessRecordAsyncを書いた新環境の型にはProcessRecordのオーバーライドだけ生成される()
     {
         var source = Framework(hasPipelineStopToken: true) + """
 
@@ -93,7 +98,7 @@ public sealed class AsyncCmdletGeneratorTests
     }
 
     [TestMethod]
-    public void 旧環境ではProcessRecord配線に加えてStopProcessing配線も生成される()
+    public void 旧環境ではProcessRecordのオーバーライドに加えてStopProcessingのオーバーライドも生成される()
     {
         var source = Framework(hasPipelineStopToken: false) + """
 
@@ -119,7 +124,7 @@ public sealed class AsyncCmdletGeneratorTests
     }
 
     [TestMethod]
-    public void 複数フェーズのAsyncを書けばそれぞれの配線が生成される()
+    public void 複数フェーズのAsyncを書けばそれぞれのオーバーライドが生成される()
     {
         var source = Framework(hasPipelineStopToken: true) + """
 
@@ -251,6 +256,55 @@ public sealed class AsyncCmdletGeneratorTests
     }
 
     [TestMethod]
+    public void 戻り値がPSTaskOfTのフェーズには生成しない()
+    {
+        // 生成すると RunAsyncMethod<T> に束縛される。式本体の void メソッドに値を返す呼び出しを置くのは合法なので
+        // コンパイルは通るが、cmdlet の同期フェーズは void で戻り値の行き先が構造的に存在せず、値は黙って捨てられる。
+        // よってトリガ判定は PSTask 限定にしてある (認識しないシグネチャとして PSA1009 が報告する)。
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            namespace App
+            {
+                [PSAsync2.AsyncCmdlet]
+                partial class C : System.Management.Automation.Cmdlet
+                {
+                    PSAsync2.PSTask<int> ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+                }
+            }
+            """;
+
+        Assert.IsFalse(
+            TryGetGeneratedSource(source, out _),
+            "PSTask<T> を返すメソッドは非同期フェーズとして認識しないので生成しないはず。");
+    }
+
+    [TestMethod]
+    public void PSTaskOfTのフェーズと併存するPSTaskのフェーズだけが生成される()
+    {
+        // フェーズごとの独立判定が壊れていないことの確認。
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            namespace App
+            {
+                [PSAsync2.AsyncCmdlet]
+                partial class C : System.Management.Automation.Cmdlet
+                {
+                    PSAsync2.PSTask<int> ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+
+                    PSAsync2.PSTask BeginProcessingAsync(System.Threading.CancellationToken ct) => default;
+                }
+            }
+            """;
+
+        var generated = GetGeneratedSource(source);
+
+        Assert.Contains(
+            "protected override void BeginProcessing() => global::PSAsync2.CmdletExtensions.RunAsyncMethod(this, this.BeginProcessingAsync);",
+            generated);
+        Assert.DoesNotContain("ProcessRecord", generated);
+    }
+
+    [TestMethod]
     public void 非partialな型には生成しない()
     {
         var source = Framework(hasPipelineStopToken: true) + """
@@ -267,7 +321,7 @@ public sealed class AsyncCmdletGeneratorTests
 
         Assert.IsFalse(
             TryGetGeneratedSource(source, out _),
-            "partial でない型には配線を追記できないので生成しないはず。");
+            "partial でない型にはメンバを追記できないので生成しないはず。");
     }
 
     /// <summary>
@@ -276,7 +330,7 @@ public sealed class AsyncCmdletGeneratorTests
     /// </summary>
     /// <remarks>
     /// <c>CmdletProvider</c> は <c>PipelineStopToken</c> を持たないので、<paramref name="hasPipelineStopToken" /> は
-    /// <c>Cmdlet</c> 側にだけ効かせる。プロバイダーの <c>StopProcessing</c> 配線が「環境に依らず生成される」ことを
+    /// <c>Cmdlet</c> 側にだけ効かせる。プロバイダーの <c>StopProcessing</c> のオーバーライドが「環境に依らず生成される」ことを
     /// 検証するため、新環境 (Cmdlet が PipelineStopToken を持つ) でも呼び分けられるようにしてある。
     /// </remarks>
     private static string ProviderFramework(
@@ -330,7 +384,7 @@ public sealed class AsyncCmdletGeneratorTests
     }
 
     [TestMethod]
-    public void プロバイダーにはStopProcessing配線だけが生成される()
+    public void プロバイダーにはStopProcessingのオーバーライドだけが生成される()
     {
         var source = ProviderFramework(hasPipelineStopToken: false) + """
 
@@ -350,13 +404,13 @@ public sealed class AsyncCmdletGeneratorTests
             "protected override void StopProcessing() => global::PSAsync2.CmdletExtensions.StopAsyncMethods(this);",
             generated);
 
-        // プロバイダーではフェーズフックの配線は生成しない。
+        // プロバイダーではフェーズフックの呼び出しは生成しない。
         Assert.DoesNotContain("ProcessRecord", generated);
         Assert.DoesNotContain("RunAsyncMethod", generated);
     }
 
     [TestMethod]
-    public void プロバイダーのStopProcessing配線は新環境でも生成される()
+    public void プロバイダーのStopProcessingのオーバーライドは新環境でも生成される()
     {
         // CmdletProvider には PipelineStopToken 自動吸収の経路が無いため、StopProcessing は全環境で必須。
         var source = ProviderFramework(hasPipelineStopToken: true) + """
@@ -414,7 +468,7 @@ public sealed class AsyncCmdletGeneratorTests
 
         Assert.IsFalse(
             TryGetGeneratedSource(source, out _),
-            "partial でないプロバイダーには配線を追記できないので生成しないはず。");
+            "partial でないプロバイダーにはメンバを追記できないので生成しないはず。");
     }
 
     [TestMethod]
@@ -559,7 +613,7 @@ public sealed class AsyncCmdletGeneratorTests
     public void ジェネリック型には生成しない()
     {
         // 開いたジェネリック型はインスタンス化できないので PowerShell は cmdlet として受け付けない。
-        // 配線を生成しても無意味なので対象外にする。
+        // オーバーライドを生成しても無意味なので対象外にする。
         var source = Framework(hasPipelineStopToken: true) + """
 
             namespace App
@@ -737,7 +791,7 @@ public sealed class AsyncCmdletGeneratorTests
     /// </summary>
     /// <remarks>
     /// 生成された文字列を照合するだけでは、入れ子の <c>partial</c> の入れ物の開閉が対応しているか、
-    /// 生成した配線が実際に基底のメソッドをオーバーライドできているかを確かめられない。
+    /// 生成したメンバが実際に基底のメソッドをオーバーライドできているかを確かめられない。
     /// </remarks>
     private static void AssertGeneratedSourceCompiles(
         string source)

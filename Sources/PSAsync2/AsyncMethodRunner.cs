@@ -15,7 +15,7 @@ namespace PSAsync2;
 /// この型は<b>内部実装</b>であり、利用者向けの公開入口は <see cref="CmdletExtensions"/> の拡張メソッド
 /// (<c>this.RunAsyncMethod(...)</c> / <c>this.StopAsyncMethods()</c>) と、オプションの基底クラス
 /// <see cref="AsyncCmdlet"/> / <see cref="AsyncPSCmdlet"/>、および <c>[AsyncCmdlet]</c> を入口にした
-/// Source Generator が生成する配線である。それらはいずれも最終的にこの型へ委譲する。
+/// Source Generator が生成するコードである。それらはいずれも最終的にこの型へ委譲する。
 /// </remarks>
 internal static class AsyncMethodRunner
 {
@@ -67,7 +67,7 @@ internal static class AsyncMethodRunner
     /// <see cref="CmdletProvider"/> には <c>PipelineStopToken</c> が無い (停止は <c>Stopping</c> プロパティの
     /// ポーリングでのみ観測できる)。よって cmdlet の層 1 のような「無設定キャンセル連携」は使えず、
     /// Provider では <c>StopProcessing</c> をオーバーライドして <see cref="StopAsyncMethods(CmdletProvider)"/> を
-    /// 呼ぶ配線が<b>必須</b>になる (net10.0 でも同じ)。それ以外の寿命トークン所有・リンク結合の仕組みは
+    /// 呼ぶことが<b>必須</b>になる (net10.0 でも同じ)。それ以外の寿命トークン所有・リンク結合の仕組みは
     /// cmdlet 版と同一である。
     /// </para>
     /// </remarks>

@@ -5,8 +5,8 @@ using PSAsync2.Analyzers;
 namespace PSAsync2.CodeFixes.Tests;
 
 /// <summary>
-/// <see cref="StopProcessingCodeFixProvider" /> が停止配線診断 (PSA1001/1002/1003) に対して
-/// <c>StopProcessing</c> → <c>StopAsyncMethods(this)</c> の配線を生成することを検証する。
+/// <see cref="StopProcessingCodeFixProvider" /> が停止処理の欠落診断 (PSA1001/1002/1003) に対して
+/// <c>StopProcessing</c> → <c>StopAsyncMethods(this)</c> のオーバーライドを生成することを検証する。
 /// </summary>
 /// <remarks>
 /// PowerShell や PSAsync2 本体の参照には依存せず、必要な型の最小定義をテストソースに埋め込む (設計文書 §9.5)。
@@ -148,7 +148,7 @@ public sealed class StopProcessingCodeFixProviderTests
     [TestMethod]
     public async Task PSA1002の式本体StopProcessingをブロック化してStopAsyncMethods呼び出しを差し込む()
     {
-        // 式本体の StopProcessing は既存の式を保ったままブロック化し、先頭に停止配線を差し込む。
+        // 式本体の StopProcessing は既存の式を保ったままブロック化し、先頭に停止処理の呼び出しを差し込む。
         var source = Framework(hasPipelineStopToken: false) + """
 
             class C : System.Management.Automation.Cmdlet

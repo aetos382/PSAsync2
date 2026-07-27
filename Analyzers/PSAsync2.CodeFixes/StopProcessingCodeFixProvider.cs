@@ -17,11 +17,11 @@ namespace PSAsync2.CodeFixes;
 
 /// <summary>
 /// 層 3 (古い環境で基底クラスを継承しない利用者) 向けに、<c>StopProcessing</c> から
-/// <c>StopAsyncMethods(this)</c> を呼ぶ配線を自動生成する CodeFix。
+/// <c>StopAsyncMethods(this)</c> を呼ぶ <c>StopProcessing</c> のオーバーライドを自動生成する CodeFix。
 /// </summary>
 /// <remarks>
 /// <para>
-/// <see cref="AsyncCmdletAnalyzer"/> の停止配線診断 (設計文書 §9.4) に対応する:
+/// <see cref="AsyncCmdletAnalyzer"/> の停止処理の欠落診断 (設計文書 §9.4) に対応する:
 /// </para>
 /// <list type="bullet">
 /// <item><b>PSA1001</b> (Cmdlet が <c>StopProcessing</c> 未オーバーライド) / <b>PSA1003</b>
@@ -32,7 +32,7 @@ namespace PSAsync2.CodeFixes;
 /// </list>
 /// <para>
 /// PSA1004 (冗長な <c>ConfigureAwait</c>) / PSA1005 (無意味な基底継承) は対象外。前者は削除で足りるが
-/// 停止配線とは無関係の別修正であり、後者は雛形の意図が一意に定まらないため CodeFix を提供しない。
+/// 停止処理とは無関係の別修正であり、後者は雛形の意図が一意に定まらないため CodeFix を提供しない。
 /// </para>
 /// </remarks>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(StopProcessingCodeFixProvider))]

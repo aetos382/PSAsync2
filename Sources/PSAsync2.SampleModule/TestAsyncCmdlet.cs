@@ -9,11 +9,11 @@ namespace PSAsync2.SampleModule;
 
 // AsyncCmdlet 基底クラスを使ったサンプル。
 //
-// TestCmdlet (静的 RunAsyncMethod を直接呼ぶ版) と比べると、ProcessRecord の配線も
+// TestCmdlet (静的 RunAsyncMethod を直接呼ぶ版) と比べると、ProcessRecord のオーバーライドも
 // 古い環境での StopProcessing オーバーライドも基底クラスが肩代わりするため、
 // 利用者は ProcessRecordAsync を書くだけで済む。
 //
-// この基底クラスの利用は必須ではなく、あくまで既定の配線を代行するだけのもの。
+// この基底クラスの利用は必須ではなく、あくまで既定の呼び出しを代行するだけのもの。
 [Cmdlet(VerbsDiagnostic.Test, "AsyncCmdlet")]
 [PublicAPI]
 public sealed class TestAsyncCmdlet :

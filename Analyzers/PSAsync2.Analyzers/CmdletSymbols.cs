@@ -61,6 +61,31 @@ internal static class CmdletSymbols
     }
 
     /// <summary>
+    /// <paramref name="type"/> が (ジェネリックでない) <c>PSTask</c> かどうかを判定する。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 非同期フェーズ (<c>{Phase}Async</c>) のトリガ判定に使う。cmdlet の同期フェーズは <c>void</c> であり戻り値の
+    /// 行き先が構造的に存在しないため、ここで <c>PSTask&lt;T&gt;</c> を受け付けてはならない。受け付けると生成される
+    /// <c>void {Phase}() =&gt; RunAsyncMethod(this, this.{Phase}Async)</c> が <c>RunAsyncMethod&lt;T&gt;</c> に束縛され、
+    /// 式本体の <c>void</c> メソッドに値を返す呼び出しを置くのは合法なのでコンパイルは通るが、<b>戻り値が黙って
+    /// 捨てられる</b>。これは利用者が意図的に選ぶ余地のある書き方ではないので、認識しないシグネチャとして
+    /// PSA1009 で報告する。
+    /// </para>
+    /// <para>
+    /// 一方 <see cref="IsPSTaskType"/> (<c>PSTask&lt;T&gt;</c> も含む) は用途が別で、そちらを狭めてはならない。
+    /// プロバイダーのフック (<c>ItemExists</c> / <c>IsValidPath</c> 等) では <c>PSTask&lt;T&gt;</c> が正当な戻り値型で、
+    /// PSA1004 とそのサプレッサも「<c>PSTask</c> を返す async 関数」全般を対象にする必要がある。
+    /// </para>
+    /// </remarks>
+    public static bool IsPSTaskVoidType(
+        ITypeSymbol? type,
+        Compilation compilation)
+    {
+        return MatchesAnyWellKnownType(compilation, WellKnownTypeNames.PSTask, type);
+    }
+
+    /// <summary>
     /// <paramref name="type"/> が BCL の <c>Task</c> / <c>Task&lt;T&gt;</c> / <c>ValueTask</c> /
     /// <c>ValueTask&lt;T&gt;</c> のいずれかかどうかを判定する。
     /// </summary>
@@ -164,7 +189,7 @@ internal static class CmdletSymbols
     /// </summary>
     /// <remarks>
     /// TargetFramework 文字列ではなく<b>メタデータの機能検出</b>で判定する (設計文書 §9.4)。net10.0 (PS 7.6+) は
-    /// <c>PipelineStopToken</c> の自動吸収で <c>StopProcessing</c> の配線が不要になるが、これを TFM で判定するのは
+    /// <c>PipelineStopToken</c> の自動吸収で <c>StopProcessing</c> のオーバーライドが不要になるが、これを TFM で判定するのは
     /// 表記揺れ・将来の shim 追従に弱い。<c>Cmdlet</c> 型に <c>PipelineStopToken</c> プロパティが実在するかを見れば、
     /// 層 1 の成立条件と 1 対 1 で対応し、<see cref="Compilation"/> のシンボル解決だけで完結する。
     /// </remarks>

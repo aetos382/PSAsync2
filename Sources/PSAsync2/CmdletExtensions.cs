@@ -52,7 +52,7 @@ public static class CmdletExtensions
     /// <para>
     /// <see cref="CmdletProvider"/> には <c>PipelineStopToken</c> が無く、エンジンによる自動吸収の経路も無い。
     /// よってこのトークンを落とすには、Provider が <c>StopProcessing</c> をオーバーライドして
-    /// <see cref="AsyncMethodRunner.StopAsyncMethods(CmdletProvider)"/> を呼ぶ配線が必須になる。
+    /// <see cref="AsyncMethodRunner.StopAsyncMethods(CmdletProvider)"/> を呼ぶことが必須になる。
     /// </para>
     /// </remarks>
     /// <param name="provider">対象のプロバイダー。</param>
@@ -140,7 +140,7 @@ public static class CmdletExtensions
     /// <summary>
     /// <see cref="AsyncMethodRunner.RunAsyncMethod(CmdletProvider, Func{CancellationToken, PSTask}, CancellationToken)"/>
     /// を <c>this.RunAsyncMethod(...)</c> の形で呼べるようにする糖衣。
-    /// キャンセル連携の注意は転送先の static メソッドと同じ (Provider では <c>StopProcessing</c> 配線が必須)。
+    /// キャンセル連携の注意は転送先の static メソッドと同じ (Provider では <c>StopProcessing</c> のオーバーライドが必須)。
     /// </summary>
     /// <param name="provider">実行元のプロバイダー。</param>
     /// <param name="method">起動する非同期メソッド。</param>

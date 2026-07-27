@@ -69,6 +69,47 @@ public sealed class AsyncMethodRunnerTests
     }
 
     [TestMethod]
+    public void 最初のawaitに達する前に投げた例外もそのまま伝播する()
+    {
+        // await より前で投げると PSTask が同期的に完了するため、await 後の throw とは経路が違う
+        // (ポンプを回さず、例外は PSTaskState に載って GetResult で再送出される)。どちらの経路でも
+        // 呼び出し元 (= 同期フェーズ) には同じ例外がラップされずに届く。
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() =>
+        {
+            AsyncMethodRunner.RunAsyncMethod(
+                async _ =>
+                {
+                    throw new InvalidOperationException("boom");
+
+#pragma warning disable CS0162
+
+                    await Task.Yield();
+
+#pragma warning restore CS0162
+                },
+                this._testContext.CancellationToken);
+        });
+
+        Assert.AreEqual("boom", ex.Message);
+    }
+
+    [TestMethod]
+    public void 非asyncのメソッドが投げた例外もそのまま伝播する()
+    {
+        // 非 async のメソッドが投げた場合は PSTask が生成される前に例外が抜ける。CodeFix が追加する
+        // {Phase}Async の雛形 (throw new NotImplementedException(); だけ) がこの形なので、async の有無で
+        // 同期フェーズから見た例外の扱いが変わらないことを固定する。
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() =>
+        {
+            AsyncMethodRunner.RunAsyncMethod(
+                PSTask (_) => throw new InvalidOperationException("boom"),
+                this._testContext.CancellationToken);
+        });
+
+        Assert.AreEqual("boom", ex.Message);
+    }
+
+    [TestMethod]
     public void 複数のawaitをまたいで順序どおり実行される()
     {
         var log = new List<int>();

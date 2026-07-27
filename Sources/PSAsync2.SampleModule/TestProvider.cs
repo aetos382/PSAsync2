@@ -12,11 +12,11 @@ namespace PSAsync2.SampleModule;
 // Cmdlet と同じく RunAsyncMethod(this, ...) で寿命コンテキストを自動所有できる。ただし
 // CmdletProvider には PipelineStopToken が無い (停止は Stopping プロパティのポーリングでのみ観測できる)
 // ため、Cmdlet の層 1 のような「無設定キャンセル連携」は使えない。よって net10.0 であっても
-// StopProcessing をオーバーライドして StopAsyncMethods(this) を呼ぶ配線が必須になる。
+// StopProcessing をオーバーライドして StopAsyncMethods(this) を呼ぶことが必須になる。
 //
-// このサンプルでは [AsyncCmdletProvider] を付けて partial にし、その必須の StopProcessing 配線を
+// このサンプルでは [AsyncCmdletProvider] を付けて partial にし、その必須の StopProcessing のオーバーライドを
 // Source Generator に生成させている (生成物は artifacts の *.g.cs)。Provider のフックそのもの
-// (GetItem など) は配線点が固定でなくシグネチャも一様でないため Generator の対象外で、下記のように
+// (GetItem など) は呼び出し位置が固定でなくシグネチャも一様でないため Generator の対象外で、下記のように
 // RunAsyncMethod(this, ...) を手書きで直呼びする。
 //
 // 破棄について: Cmdlet はエンジンがパイプライン完了時に IDisposable.Dispose() を自動で呼ぶが、

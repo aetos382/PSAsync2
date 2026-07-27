@@ -13,7 +13,7 @@ namespace PSAsync2;
 /// この基底クラスの利用は<b>必須ではない</b>。<see cref="AsyncMethodRunner"/> の静的メソッドを直接呼べば
 /// 任意の <see cref="Cmdlet"/> で同じことができる (継承を強いない、という設計目標)。この基底クラスは
 /// <c>ProcessRecord</c> → <see cref="AsyncMethodRunner.RunAsyncMethod(Cmdlet, Func{CancellationToken, PSTask}, CancellationToken)"/>
-/// の配線と、古い環境での <c>StopProcessing</c> 連携を<b>既定で肩代わりする</b>だけの利便クラスである。
+/// の呼び出しと、古い環境での <c>StopProcessing</c> 連携を<b>既定で肩代わりする</b>だけの利便クラスである。
 /// </para>
 /// <para>
 /// 利用者は必要なフェーズの <c>*Async</c> メソッド (<see cref="BeginProcessingAsync"/> /
@@ -24,7 +24,7 @@ namespace PSAsync2;
 /// キャンセルの寿命は <see cref="AsyncMethodRunner"/> が cmdlet インスタンスに紐づけて所有する。
 /// PS 7.6+ (net10.0) では <c>PipelineStopToken</c> が自動で吸収されるため、利用者は何もしなくてよい。
 /// 古い環境では、この基底クラスが <c>StopProcessing</c> をオーバーライドして
-/// <see cref="AsyncMethodRunner.StopAsyncMethods(Cmdlet)"/> を呼ぶ配線を代行する。
+/// <see cref="AsyncMethodRunner.StopAsyncMethods(Cmdlet)"/> を呼ぶ処理を代行する。
 /// </para>
 /// <para>
 /// この基底クラスは <see cref="IDisposable"/> を実装し、パイプライン完了時にエンジンが呼ぶ
@@ -81,7 +81,7 @@ public abstract class AsyncCmdlet :
 #if !NET10_0_OR_GREATER
     /// <summary>
     /// パイプラインの停止 (Ctrl+C など) に応じて、進行中および以降の全レコードをキャンセルする。
-    /// PS 7.6+ (net10.0) では <c>PipelineStopToken</c> が自動で吸収されるためこの配線は不要で、
+    /// PS 7.6+ (net10.0) では <c>PipelineStopToken</c> が自動で吸収されるためこのオーバーライドは不要で、
     /// 利用者が自由に <c>StopProcessing</c> をオーバーライドできる (この基底クラスは何もしない)。
     /// </summary>
     protected override void StopProcessing()

@@ -29,6 +29,12 @@ dotnet_diagnostic.CS1591.severity = suggestion
 
 dotnet_diagnostic.CA1852.severity = suggestion
 
+# PSA1012（フェーズを非同期化していない）は「診断は見せず CodeFix だけを電球に出す」ために
+# 既定の重大度を Hidden にしているが、上の dotnet_analyzer_diagnostic.severity = warning は
+# 記述子の既定より優先されるため、規則個別の指定でそれを打ち消す必要がある
+# （規則個別の指定は一括指定より優先される）。
+dotnet_diagnostic.PSA1012.severity = silent
+
 dotnet_diagnostic.IDE0001.severity = suggestion
 dotnet_diagnostic.IDE0002.severity = none
 dotnet_diagnostic.IDE0003.severity = none

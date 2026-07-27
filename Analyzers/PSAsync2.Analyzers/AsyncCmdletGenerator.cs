@@ -11,41 +11,41 @@ using Microsoft.CodeAnalysis.Text;
 namespace PSAsync2.Analyzers;
 
 /// <summary>
-/// マーカー属性を付けた <c>partial</c> 型に対して、同期メンバから対応する <c>*Async</c> メソッドへの配線を
-/// 生成する Source Generator。
+/// マーカー属性を付けた <c>partial</c> 型に対して、同期メンバから対応する <c>*Async</c> メソッドを呼び出す
+/// オーバーライドを生成する Source Generator。
 /// </summary>
 /// <remarks>
 /// <para>
 /// <c>[AsyncCmdlet]</c> 付き cmdlet では、同期フェーズ (<c>BeginProcessing</c> / <c>ProcessRecord</c> /
-/// <c>EndProcessing</c>) から対応する <c>*Async</c> メソッドへの <c>this.RunAsyncMethod(this.XxxAsync)</c> 配線と、
-/// 旧環境での <c>StopProcessing</c> → <c>this.StopAsyncMethods()</c> 配線を生成する。生成はフェーズごとに独立して
+/// <c>EndProcessing</c>) から対応する <c>*Async</c> メソッドを呼ぶ <c>this.RunAsyncMethod(this.XxxAsync)</c> と、
+/// 旧環境での <c>StopProcessing</c> → <c>this.StopAsyncMethods()</c> を生成する。生成はフェーズごとに独立して
 /// 判定する。トリガは「利用者が <c>{Phase}Async</c> (<c>PSTask</c> 返し) を書いているか」で、書いているフェーズに
-/// だけ同期側の配線を生成する。利用者が同期フェーズ (<c>{Phase}()</c>) を自分でオーバーライドしている場合は、
-/// そのフェーズの生成をスキップする (<c>partial</c> メソッドの重複定義 = CS0111 を避けるため。同時に、同期処理
-/// だけ必要でカスタム実装するスタイルを尊重する)。
+/// だけ同期側のオーバーライドを生成する。利用者が同期フェーズ (<c>{Phase}()</c>) を自分でオーバーライドしている
+/// 場合は、そのフェーズの生成をスキップする (<c>partial</c> メソッドの重複定義 = CS0111 を避けるため。同時に、
+/// 同期処理だけ必要でカスタム実装するスタイルを尊重する)。
 /// </para>
 /// <para>
-/// <c>[AsyncCmdletProvider]</c> 付きプロバイダーでは、<c>StopProcessing</c> → <c>this.StopAsyncMethods()</c> 配線
-/// のみを生成する。<c>CmdletProvider</c> は <c>PipelineStopToken</c> を
+/// <c>[AsyncCmdletProvider]</c> 付きプロバイダーでは、<c>StopProcessing</c> → <c>this.StopAsyncMethods()</c> の
+/// オーバーライドのみを生成する。<c>CmdletProvider</c> は <c>PipelineStopToken</c> を
 /// 持たず、エンジンによる自動吸収の経路も無いため、<c>StopProcessing</c> がキャンセルを反映する唯一の経路であり、
-/// 全環境で必須になる (cmdlet と違い環境で分岐しない)。フェーズフックは配線点が固定でなくシグネチャも一様でない
-/// ため生成対象にしない (利用者が <c>RunAsyncMethod</c> 直呼びで配線する)。利用者が <c>StopProcessing</c> を
+/// 全環境で必須になる (cmdlet と違い環境で分岐しない)。フェーズフックは呼び出し位置が固定でなくシグネチャも
+/// 一様でないため生成対象にしない (利用者が <c>RunAsyncMethod</c> を直接呼ぶ)。利用者が <c>StopProcessing</c> を
 /// 自分でオーバーライドしていれば生成をスキップする。
 /// </para>
 /// <para>
 /// 属性なしの <c>this.RunAsyncMethod(...)</c> 直呼び (目標 6) はこの Generator と無関係に従来どおり動作する。
-/// cmdlet で同一フェーズに <c>{Phase}Async</c> と手書き同期版が両方あるとき配線が死ぬケースは、
-/// <see cref="AsyncCmdletAnalyzer"/> の PSA1006 が拾う (手動で正しく配線していれば警告しない)。
+/// cmdlet で同一フェーズに <c>{Phase}Async</c> と手書き同期版が両方あって非同期側が呼ばれなくなるケースは、
+/// <see cref="AsyncCmdletAnalyzer"/> の PSA1006 が拾う (手書き側が自分で呼んでいれば警告しない)。
 /// </para>
 /// </remarks>
 [Generator(LanguageNames.CSharp)]
 public sealed class AsyncCmdletGenerator :
     IIncrementalGenerator
 {
-    /// <summary>cmdlet 向けの配線を起動するマーカー属性のメタデータ名。</summary>
+    /// <summary>cmdlet 向けの生成を起動するマーカー属性のメタデータ名。</summary>
     private const string AsyncCmdletAttributeName = "PSAsync2.AsyncCmdletAttribute";
 
-    /// <summary>プロバイダー向けの配線を起動するマーカー属性のメタデータ名。</summary>
+    /// <summary>プロバイダー向けの生成を起動するマーカー属性のメタデータ名。</summary>
     private const string AsyncCmdletProviderAttributeName = "PSAsync2.AsyncCmdletProviderAttribute";
 
     /// <inheritdoc />
@@ -74,7 +74,7 @@ public sealed class AsyncCmdletGenerator :
 
     /// <summary>
     /// <c>[AsyncCmdlet]</c> 付きクラス 1 件から、生成に必要な情報 (名前空間・型名・生成すべきフェーズ・
-    /// StopProcessing 配線の要否) を抽出する。生成すべきものが何も無ければ <c>null</c> を返す。
+    /// StopProcessing オーバーライドの要否) を抽出する。生成すべきものが何も無ければ <c>null</c> を返す。
     /// </summary>
     private static GenerationTarget? GetCmdletTarget(
         GeneratorAttributeSyntaxContext context,
@@ -96,7 +96,7 @@ public sealed class AsyncCmdletGenerator :
 
         var compilation = context.SemanticModel.Compilation;
 
-        // Cmdlet を継承していなければ配線対象外 (属性の誤付与)。
+        // Cmdlet を継承していなければ生成対象外 (属性の誤付与)。
         if (!CmdletSymbols.InheritsFromOrEquals(compilation, WellKnownTypeNames.Cmdlet, typeSymbol))
         {
             return null;
@@ -110,12 +110,12 @@ public sealed class AsyncCmdletGenerator :
 
         if (!anyPhase)
         {
-            // 配線すべきフェーズが 1 つも無ければ StopProcessing だけ生成する意味も無い。
+            // 生成すべきフェーズが 1 つも無ければ StopProcessing だけ生成する意味も無い。
             return null;
         }
 
         // 旧環境 (PipelineStopToken を持たない) で、利用者が StopProcessing を自分でオーバーライドしていなければ、
-        // 停止をキャンセルへ波及させる StopProcessing 配線を生成する。新環境では PipelineStopToken 自動吸収で不要。
+        // 停止をキャンセルへ波及させる StopProcessing のオーバーライドを生成する。新環境では PipelineStopToken 自動吸収で不要。
         var generateStopProcessing =
             !CmdletSymbols.HasPipelineStopToken(compilation) &&
             !DeclaresSyncMember(typeSymbol, WellKnownTypeNames.StopProcessing);
@@ -130,17 +130,17 @@ public sealed class AsyncCmdletGenerator :
 
     /// <summary>
     /// <c>[AsyncCmdletProvider]</c> 付きクラス 1 件から、生成に必要な情報を抽出する。プロバイダーでは
-    /// <c>StopProcessing</c> → <c>this.StopAsyncMethods()</c> 配線<b>のみ</b>を生成する。生成すべきものが
+    /// <c>StopProcessing</c> → <c>this.StopAsyncMethods()</c> のオーバーライド<b>のみ</b>を生成する。生成すべきものが
     /// 無ければ <c>null</c> を返す。
     /// </summary>
     /// <remarks>
     /// cmdlet と違い環境で分岐しない。<c>CmdletProvider</c> は
     /// <c>PipelineStopToken</c> を持たず、その自動吸収の経路も無いため、<c>StopProcessing</c> がキャンセルを
     /// 反映する唯一の経路であり、全環境 (net10.0 を含む) で必須になる。よって
-    /// <see cref="CmdletSymbols.HasPipelineStopToken"/> は見ない。フェーズフックは配線点が固定でなく
-    /// シグネチャも一様でないため生成対象にしない (利用者が <c>RunAsyncMethod</c> 直呼びで配線する)。
+    /// <see cref="CmdletSymbols.HasPipelineStopToken"/> は見ない。フェーズフックは呼び出し位置が固定でなく
+    /// シグネチャも一様でないため生成対象にしない (利用者が <c>RunAsyncMethod</c> を直接呼ぶ)。
     /// プロバイダーインスタンスは操作ごとに使い捨てられ、<c>StopProcessing</c> は 1 操作につき高々一度しか
-    /// 呼ばれないため、cmdlet と同じ寿命モデルで配線してよい。
+    /// 呼ばれないため、cmdlet と同じ寿命モデルで扱ってよい。
     /// </remarks>
     private static GenerationTarget? GetProviderTarget(
         GeneratorAttributeSyntaxContext context,
@@ -162,7 +162,7 @@ public sealed class AsyncCmdletGenerator :
 
         var compilation = context.SemanticModel.Compilation;
 
-        // CmdletProvider を継承していなければ配線対象外 (属性の誤付与)。
+        // CmdletProvider を継承していなければ生成対象外 (属性の誤付与)。
         if (!CmdletSymbols.InheritsFromOrEquals(compilation, WellKnownTypeNames.CmdletProvider, typeSymbol))
         {
             return null;
@@ -183,7 +183,7 @@ public sealed class AsyncCmdletGenerator :
     }
 
     /// <summary>
-    /// この型に配線を追記できるか (= 生成物が正しくコンパイルできるか) を判定する。
+    /// この型に生成したメンバを追記できるか (= 生成物が正しくコンパイルできるか) を判定する。
     /// </summary>
     /// <remarks>
     /// <para>
@@ -262,7 +262,7 @@ public sealed class AsyncCmdletGenerator :
     }
 
     /// <summary>
-    /// あるフェーズについて、同期側の配線を生成すべきかを判定する。利用者が <c>{Phase}Async</c> を
+    /// あるフェーズについて、同期側のオーバーライドを生成すべきかを判定する。利用者が <c>{Phase}Async</c> を
     /// 宣言していて、かつ同期 <c>{Phase}()</c> を自分で宣言していない場合にだけ生成する。
     /// </summary>
     private static bool ShouldGeneratePhase(
@@ -277,8 +277,13 @@ public sealed class AsyncCmdletGenerator :
 
     /// <summary>
     /// この型が <paramref name="asyncMethodName"/> という名前の、<c>CancellationToken</c> を 1 つ受け取り
-    /// <c>PSTask</c> / <c>PSTask&lt;T&gt;</c> を返すメソッドを宣言しているかを判定する。
+    /// <c>PSTask</c> を返すメソッドを宣言しているかを判定する。
     /// </summary>
+    /// <remarks>
+    /// <c>PSTask&lt;T&gt;</c> 返しは<b>受け付けない</b> (<see cref="CmdletSymbols.IsPSTaskVoidType"/>)。同期フェーズは
+    /// <c>void</c> で戻り値の行き先が無く、生成コードが <c>RunAsyncMethod&lt;T&gt;</c> に束縛されて値が黙って捨てられる
+    /// ため。認識しないシグネチャとして <see cref="AsyncCmdletAnalyzer"/> の PSA1009 が報告する。
+    /// </remarks>
     private static bool DeclaresAsyncPhase(
         Compilation compilation,
         INamedTypeSymbol typeSymbol,
@@ -290,7 +295,7 @@ public sealed class AsyncCmdletGenerator :
             .Any(method =>
                 method.Parameters.Length == 1 &&
                 CmdletSymbols.IsCancellationTokenType(method.Parameters[0].Type, compilation) &&
-                CmdletSymbols.IsPSTaskType(method.ReturnType, compilation));
+                CmdletSymbols.IsPSTaskVoidType(method.ReturnType, compilation));
     }
 
     /// <summary>
@@ -308,7 +313,7 @@ public sealed class AsyncCmdletGenerator :
     }
 
     /// <summary>
-    /// 抽出した <paramref name="target"/> から配線ソースを生成し、コンパイルに追加する。
+    /// 抽出した <paramref name="target"/> からソースを生成し、コンパイルに追加する。
     /// </summary>
     /// <remarks>
     /// 入れ子型の場合、対象の型だけを書いても外側の型の中に置けないので、外側の型も <c>partial</c> の入れ物として
@@ -417,7 +422,7 @@ public sealed class AsyncCmdletGenerator :
     }
 
     /// <summary>
-    /// 同期フェーズ 1 つ分の配線 (<c>protected override void {Phase}() =&gt; this.RunAsyncMethod(this.{Phase}Async);</c>) を書き出す。
+    /// 同期フェーズ 1 つ分のオーバーライド (<c>protected override void {Phase}() =&gt; this.RunAsyncMethod(this.{Phase}Async);</c>) を書き出す。
     /// </summary>
     private static void AppendPhase(
         StringBuilder builder,
@@ -441,7 +446,7 @@ public sealed class AsyncCmdletGenerator :
     }
 
     /// <summary>
-    /// 旧環境向けの <c>StopProcessing</c> 配線 (<c>protected override void StopProcessing() =&gt; this.StopAsyncMethods();</c>) を書き出す。
+    /// 旧環境向けの <c>StopProcessing</c> のオーバーライド (<c>protected override void StopProcessing() =&gt; this.StopAsyncMethods();</c>) を書き出す。
     /// </summary>
     private static void AppendStopProcessing(
         StringBuilder builder,
@@ -468,10 +473,10 @@ public sealed class AsyncCmdletGenerator :
     /// 入れ子型の場合、対象を包む外側の型を<b>外側から内側の順</b>に並べたもの。入れ子でなければ空。
     /// </param>
     /// <param name="TypeName">対象の型の名前。</param>
-    /// <param name="GenerateBegin"><c>BeginProcessing</c> の配線を生成するか。</param>
-    /// <param name="GenerateProcess"><c>ProcessRecord</c> の配線を生成するか。</param>
-    /// <param name="GenerateEnd"><c>EndProcessing</c> の配線を生成するか。</param>
-    /// <param name="GenerateStopProcessing"><c>StopProcessing</c> の配線を生成するか。</param>
+    /// <param name="GenerateBegin"><c>BeginProcessing</c> のオーバーライドを生成するか。</param>
+    /// <param name="GenerateProcess"><c>ProcessRecord</c> のオーバーライドを生成するか。</param>
+    /// <param name="GenerateEnd"><c>EndProcessing</c> のオーバーライドを生成するか。</param>
+    /// <param name="GenerateStopProcessing"><c>StopProcessing</c> のオーバーライドを生成するか。</param>
     private sealed record GenerationTarget(
         string? Namespace,
         EquatableArray<ContainingType> ContainingTypes,

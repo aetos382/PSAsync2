@@ -120,6 +120,60 @@
   <data name="PSA1006Description" xml:space="preserve">
     <value>When a type marked with [AsyncCmdlet] declares both an async phase method and its own synchronous phase override, the Source Generator cannot emit the synchronous wiring (that would be a duplicate definition). If the hand-written synchronous override does not itself call RunAsyncMethod(this.{Phase}Async), the async method is dead code that never runs. Either remove the synchronous override so the generator can wire it, or call RunAsyncMethod(this.{Phase}Async) from the override.</value>
   </data>
+  <data name="PSA1007Title" xml:space="preserve">
+    <value>Type marked for async wiring is not partial</value>
+  </data>
+  <data name="PSA1007Message" xml:space="preserve">
+    <value>'{0}' is not declared as partial, so the source generator cannot emit the wiring</value>
+  </data>
+  <data name="PSA1007Description" xml:space="preserve">
+    <value>The source generator emits the wiring into a separate file, which requires the type to be partial. For a nested type every enclosing type must be partial as well, because the generated file reopens them too; a non-partial enclosing declaration would be a duplicate definition. When this requirement is not met the generator silently emits nothing and the async phase methods are never invoked.</value>
+  </data>
+  <data name="PSA1008Title" xml:space="preserve">
+    <value>Type marked for async wiring is generic</value>
+  </data>
+  <data name="PSA1008Message" xml:space="preserve">
+    <value>'{0}' is generic, so no wiring is generated</value>
+  </data>
+  <data name="PSA1008Description" xml:space="preserve">
+    <value>PowerShell discovers cmdlets and providers among the public types of an assembly that can be instantiated, so an open generic type can never become one. The source generator therefore skips generic types, and types nested in a generic type, without emitting anything. Make the type (and every enclosing type) non-generic, or move the generic parameters to a separate helper type.</value>
+  </data>
+  <data name="PSA1009Title" xml:space="preserve">
+    <value>Async phase method has an unrecognized signature</value>
+  </data>
+  <data name="PSA1009Message" xml:space="preserve">
+    <value>'{0}' does not have the required signature 'PSTask {0}(CancellationToken)', so no wiring is generated for this phase and the method is never invoked</value>
+  </data>
+  <data name="PSA1009Description" xml:space="preserve">
+    <value>Inside a type marked with [AsyncCmdlet], the names BeginProcessingAsync, ProcessRecordAsync and EndProcessingAsync are reserved by PSAsync2: they must take a single CancellationToken and return PSTask. Returning Task or ValueTask, returning PSTask&lt;T&gt; (a synchronous cmdlet phase returns void, so the result would be silently discarded), taking no cancellation token, or taking extra parameters all make the method unrecognized, and the generator emits nothing for that phase. Correct the signature, or rename the method if it is meant for a different purpose.</value>
+  </data>
+  <data name="PSA1010Title" xml:space="preserve">
+    <value>[AsyncCmdlet] declares no recognized async phase method</value>
+  </data>
+  <data name="PSA1010Message" xml:space="preserve">
+    <value>This type is marked with [AsyncCmdlet] but declares no BeginProcessingAsync, ProcessRecordAsync or EndProcessingAsync method returning PSTask and taking a single CancellationToken, so the attribute generates nothing</value>
+  </data>
+  <data name="PSA1010Description" xml:space="preserve">
+    <value>Applying [AsyncCmdlet] states the intent to have the wiring from the synchronous phases generated, but the generator only wires a phase for which a method named BeginProcessingAsync, ProcessRecordAsync or EndProcessingAsync taking a single CancellationToken and returning PSTask exists. Without one, no wiring at all is emitted and the attribute has no effect. Add an async phase method, or remove the attribute.</value>
+  </data>
+  <data name="PSA1011Title" xml:space="preserve">
+    <value>Marker attribute applied to a type that is not a Cmdlet or CmdletProvider</value>
+  </data>
+  <data name="PSA1011Message" xml:space="preserve">
+    <value>'{0}' requires the type to derive from {1}, so no wiring is generated</value>
+  </data>
+  <data name="PSA1011Description" xml:space="preserve">
+    <value>The generated wiring overrides members declared by Cmdlet / CmdletProvider, so the marker attribute only has an effect on a type deriving from the matching base class. AttributeUsage can restrict the target to a class but not to a specific base type, so the mismatch is reported here. Derive from the required base class, or remove the attribute.</value>
+  </data>
+  <data name="PSA1012Title" xml:space="preserve">
+    <value>Phase is not made asynchronous</value>
+  </data>
+  <data name="PSA1012Message" xml:space="preserve">
+    <value>This type declares neither '{0}' nor a synchronous '{1}' override</value>
+  </data>
+  <data name="PSA1012Description" xml:space="preserve">
+    <value>A type marked with [AsyncCmdlet] may legitimately leave a phase unimplemented, so this rule is silent by default and exists to offer a code fix that adds the async phase method stub. Raise its severity in .editorconfig if your project requires every phase to be implemented asynchronously.</value>
+  </data>
   <data name="CodeFixWireStopProcessingTitle" xml:space="preserve">
     <value>Override StopProcessing to call StopAsyncMethods(this)</value>
     <comment>Title of the code fix that adds a StopProcessing override wiring up StopAsyncMethods (PSA1001 / PSA1003).</comment>
@@ -127,5 +181,17 @@
   <data name="CodeFixCallStopAsyncMethodsTitle" xml:space="preserve">
     <value>Call StopAsyncMethods(this) in StopProcessing</value>
     <comment>Title of the code fix that adds a StopAsyncMethods(this) call to an existing StopProcessing body (PSA1002).</comment>
+  </data>
+  <data name="CodeFixMakePartialTitle" xml:space="preserve">
+    <value>Add the 'partial' modifier to '{0}'</value>
+    <comment>Title of the code fix that adds the partial modifier to a type declaration (PSA1007). {0} is the type name.</comment>
+  </data>
+  <data name="CodeFixRemoveMarkerAttributeTitle" xml:space="preserve">
+    <value>Remove the '{0}' attribute</value>
+    <comment>Title of the code fix that removes a marker attribute that generates nothing (PSA1010 / PSA1011). {0} is the attribute as written in the source.</comment>
+  </data>
+  <data name="CodeFixAddAsyncPhaseTitle" xml:space="preserve">
+    <value>Add '{0}'</value>
+    <comment>Title of the code fix that adds an async phase method stub (PSA1012). {0} is the method name, for example ProcessRecordAsync.</comment>
   </data>
 </root>

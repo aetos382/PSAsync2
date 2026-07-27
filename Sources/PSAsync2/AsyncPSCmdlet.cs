@@ -10,7 +10,7 @@ namespace PSAsync2;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <see cref="AsyncCmdlet"/> と同じ配線を <see cref="PSCmdlet"/> (SessionState / InvokeCommand などに
+/// <see cref="AsyncCmdlet"/> と同じ肩代わりを <see cref="PSCmdlet"/> (SessionState / InvokeCommand などに
 /// アクセスできる cmdlet) に対して提供する。この基底クラスの利用は<b>必須ではない</b>点も同じで、
 /// <see cref="AsyncMethodRunner"/> の静的メソッドを直接呼べば任意の <see cref="PSCmdlet"/> で同じことができる。
 /// </para>
@@ -64,7 +64,7 @@ public abstract class AsyncPSCmdlet :
 #if !NET10_0_OR_GREATER
     /// <summary>
     /// パイプラインの停止 (Ctrl+C など) に応じて、進行中および以降の全レコードをキャンセルする。
-    /// PS 7.6+ (net10.0) では <c>PipelineStopToken</c> が自動で吸収されるためこの配線は不要で、
+    /// PS 7.6+ (net10.0) では <c>PipelineStopToken</c> が自動で吸収されるためこのオーバーライドは不要で、
     /// 利用者が自由に <c>StopProcessing</c> をオーバーライドできる (この基底クラスは何もしない)。
     /// </summary>
     protected override void StopProcessing()

@@ -112,13 +112,67 @@
     <value>AsyncCmdlet / AsyncPSCmdlet の継承は、少なくとも 1 つの非同期メソッドをオーバーライドして初めて役に立ちます。いずれもオーバーライドしない型は基底クラスから何も得られておらず、*Async メソッドをオーバーライドし忘れている可能性が高いです。</value>
   </data>
   <data name="PSA1006Title" xml:space="preserve">
-    <value>非同期フェーズメソッドが宣言されていますが配線されていません</value>
+    <value>非同期フェーズメソッドが宣言されていますがどこからも呼び出されません</value>
   </data>
   <data name="PSA1006Message" xml:space="preserve">
     <value>{0} が宣言されていますが、手書きの同期 {1} が RunAsyncMethod(this.{0}) を呼び出していません。[AsyncCmdlet] のジェネレーターは {1} が既に宣言されていると生成できないため、{0} はどこからも呼び出されません</value>
   </data>
   <data name="PSA1006Description" xml:space="preserve">
-    <value>[AsyncCmdlet] を付けた型が、非同期フェーズメソッドと自前の同期フェーズオーバーライドの両方を宣言している場合、Source Generator は同期側の配線を生成できません (重複定義になるため)。手書きの同期オーバーライドが自身で RunAsyncMethod(this.{Phase}Async) を呼び出していないと、非同期メソッドは実行されないデッドコードになります。ジェネレーターに配線させるなら同期オーバーライドを削除するか、そのオーバーライドから RunAsyncMethod(this.{Phase}Async) を呼び出してください。</value>
+    <value>[AsyncCmdlet] を付けた型が、非同期フェーズメソッドと自前の同期フェーズオーバーライドの両方を宣言している場合、Source Generator は同期側のオーバーライドを生成できません (重複定義になるため)。手書きの同期オーバーライドが自身で RunAsyncMethod(this.{Phase}Async) を呼び出していないと、非同期メソッドは実行されないデッドコードになります。ジェネレーターに生成させるなら同期オーバーライドを削除するか、そのオーバーライドから RunAsyncMethod(this.{Phase}Async) を呼び出してください。</value>
+  </data>
+  <data name="PSA1007Title" xml:space="preserve">
+    <value>非同期化を指示された型が partial ではありません</value>
+  </data>
+  <data name="PSA1007Message" xml:space="preserve">
+    <value>'{0}' が partial として宣言されていないため、Source Generator は同期フェーズのオーバーライドを生成できません</value>
+  </data>
+  <data name="PSA1007Description" xml:space="preserve">
+    <value>Source Generator は同期フェーズのオーバーライドを別ファイルに生成するため、対象の型は partial でなければなりません。入れ子型の場合、生成ファイルは外側の型も開き直すので、外側のすべての型も partial である必要があります (partial でない宣言があると重複定義になります)。この条件を満たさないとジェネレーターは何も生成せず、非同期フェーズメソッドはどこからも呼び出されません。</value>
+  </data>
+  <data name="PSA1008Title" xml:space="preserve">
+    <value>非同期化を指示された型がジェネリックです</value>
+  </data>
+  <data name="PSA1008Message" xml:space="preserve">
+    <value>'{0}' がジェネリックであるため、同期フェーズのオーバーライドは生成されません</value>
+  </data>
+  <data name="PSA1008Description" xml:space="preserve">
+    <value>PowerShell はアセンブリの公開型のうちインスタンス化できるものから cmdlet とプロバイダーを探索するため、開いたジェネリック型はそのどちらにもなれません。よって Source Generator はジェネリック型と、ジェネリック型に入れ子になった型に対して何も生成しません。対象の型 (と外側のすべての型) を非ジェネリックにするか、型引数を別のヘルパー型へ移してください。</value>
+  </data>
+  <data name="PSA1009Title" xml:space="preserve">
+    <value>非同期フェーズメソッドのシグネチャが認識されません</value>
+  </data>
+  <data name="PSA1009Message" xml:space="preserve">
+    <value>'{0}' が必要なシグネチャ 'PSTask {0}(CancellationToken)' を持たないため、このフェーズには何も生成されず、このメソッドはどこからも呼び出されません</value>
+  </data>
+  <data name="PSA1009Description" xml:space="preserve">
+    <value>[AsyncCmdlet] を付けた型において、BeginProcessingAsync・ProcessRecordAsync・EndProcessingAsync という名前は PSAsync2 が予約しており、CancellationToken を 1 つ受け取って PSTask を返す形でなければなりません。Task や ValueTask を返す、PSTask&lt;T&gt; を返す (cmdlet の同期フェーズは void なので戻り値は黙って捨てられます)、キャンセルトークンを受け取らない、余分な引数を取る、のいずれもメソッドを認識対象から外し、そのフェーズには何も生成されません。シグネチャを正すか、別の用途のメソッドであれば名前を変えてください。</value>
+  </data>
+  <data name="PSA1010Title" xml:space="preserve">
+    <value>[AsyncCmdlet] に対応する非同期フェーズメソッドが宣言されていません</value>
+  </data>
+  <data name="PSA1010Message" xml:space="preserve">
+    <value>この型には [AsyncCmdlet] が付いていますが、CancellationToken を 1 つ受け取って PSTask を返す BeginProcessingAsync・ProcessRecordAsync・EndProcessingAsync のいずれも宣言されていないため、この属性は何も生成しません</value>
+  </data>
+  <data name="PSA1010Description" xml:space="preserve">
+    <value>[AsyncCmdlet] を付けることは同期フェーズから非同期フェーズメソッドを呼び出すコードを生成させる意図の表明ですが、ジェネレーターが生成するのは BeginProcessingAsync・ProcessRecordAsync・EndProcessingAsync という名前で CancellationToken を 1 つ受け取り PSTask を返すメソッドがあるフェーズだけです。1 つも無ければ何も生成されず、属性は無意味になります。非同期フェーズメソッドを追加するか、属性を削除してください。</value>
+  </data>
+  <data name="PSA1011Title" xml:space="preserve">
+    <value>マーカー属性が Cmdlet でも CmdletProvider でもない型に付いています</value>
+  </data>
+  <data name="PSA1011Message" xml:space="preserve">
+    <value>'{0}' は型が {1} を継承していることを要求するため、何も生成されません</value>
+  </data>
+  <data name="PSA1011Description" xml:space="preserve">
+    <value>生成されるコードは Cmdlet / CmdletProvider が宣言するメンバをオーバーライドするため、マーカー属性は対応する基底クラスを継承した型に対してのみ効果を持ちます。AttributeUsage は対象をクラスに限定できても特定の基底型には限定できないので、この不一致はここで報告します。必要な基底クラスを継承するか、属性を削除してください。</value>
+  </data>
+  <data name="PSA1012Title" xml:space="preserve">
+    <value>このフェーズは非同期化されていません</value>
+  </data>
+  <data name="PSA1012Message" xml:space="preserve">
+    <value>この型は '{0}' も同期 '{1}' のオーバーライドも宣言していません</value>
+  </data>
+  <data name="PSA1012Description" xml:space="preserve">
+    <value>[AsyncCmdlet] を付けた型があるフェーズを実装しないのは正当な設計判断であり得るため、この規則は既定で silent (非表示) にしてあります。存在意義は非同期フェーズメソッドの雛形を追加するコード修正を提供することです。すべてのフェーズを非同期で実装することをプロジェクトの規約とするなら、.editorconfig で重大度を引き上げてください。</value>
   </data>
   <data name="CodeFixWireStopProcessingTitle" xml:space="preserve">
     <value>StopProcessing をオーバーライドして StopAsyncMethods(this) を呼び出す</value>
@@ -127,5 +181,17 @@
   <data name="CodeFixCallStopAsyncMethodsTitle" xml:space="preserve">
     <value>StopProcessing で StopAsyncMethods(this) を呼び出す</value>
     <comment>既存の StopProcessing 本体に StopAsyncMethods(this) の呼び出しを追加するコード修正 (PSA1002) のタイトル。</comment>
+  </data>
+  <data name="CodeFixMakePartialTitle" xml:space="preserve">
+    <value>'{0}' に partial 修飾子を付ける</value>
+    <comment>型宣言に partial 修飾子を追加するコード修正 (PSA1007) のタイトル。{0} は型名。</comment>
+  </data>
+  <data name="CodeFixRemoveMarkerAttributeTitle" xml:space="preserve">
+    <value>'{0}' 属性を削除する</value>
+    <comment>何も生成しないマーカー属性を削除するコード修正 (PSA1010 / PSA1011) のタイトル。{0} はソースに書かれたとおりの属性。</comment>
+  </data>
+  <data name="CodeFixAddAsyncPhaseTitle" xml:space="preserve">
+    <value>'{0}' を追加する</value>
+    <comment>非同期フェーズメソッドの雛形を追加するコード修正 (PSA1012) のタイトル。{0} はメソッド名 (例: ProcessRecordAsync)。</comment>
   </data>
 </root>

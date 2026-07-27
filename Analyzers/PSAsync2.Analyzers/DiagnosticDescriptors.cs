@@ -18,7 +18,7 @@ internal static class DiagnosticDescriptors
     private const string UsageCategory = "Usage";
 
     /// <summary>
-    /// PSA1001: 旧環境で <c>RunAsyncMethod(this, …)</c> を使う <c>Cmdlet</c> が <c>StopProcessing</c> を配線していない。
+    /// PSA1001: 旧環境で <c>RunAsyncMethod(this, …)</c> を使う <c>Cmdlet</c> が <c>StopProcessing</c> をオーバーライドしていない。
     /// </summary>
     public static readonly DiagnosticDescriptor StopProcessingNotWired = Create(
         DiagnosticIds.StopProcessingNotWired,
@@ -83,6 +83,79 @@ internal static class DiagnosticDescriptors
         nameof(Messages.PSA1006Description),
         ReliabilityCategory,
         DiagnosticSeverity.Warning);
+
+    /// <summary>
+    /// PSA1007: マーカー属性を付けた型 (または入れ子の外側の型) が <c>partial</c> でないため同期側のオーバーライドが生成されない。
+    /// </summary>
+    public static readonly DiagnosticDescriptor MissingPartialModifier = Create(
+        DiagnosticIds.MissingPartialModifier,
+        nameof(Messages.PSA1007Title),
+        nameof(Messages.PSA1007Message),
+        nameof(Messages.PSA1007Description),
+        ReliabilityCategory,
+        DiagnosticSeverity.Warning);
+
+    /// <summary>
+    /// PSA1008: マーカー属性を付けた型 (または入れ子の外側の型) がジェネリックであるため同期側のオーバーライドが生成されない。
+    /// </summary>
+    public static readonly DiagnosticDescriptor GenericCmdletType = Create(
+        DiagnosticIds.GenericCmdletType,
+        nameof(Messages.PSA1008Title),
+        nameof(Messages.PSA1008Message),
+        nameof(Messages.PSA1008Description),
+        ReliabilityCategory,
+        DiagnosticSeverity.Warning);
+
+    /// <summary>
+    /// PSA1009: <c>{Phase}Async</c> という名前のメソッドはあるが、認識されるシグネチャのオーバーロードが無い。
+    /// </summary>
+    public static readonly DiagnosticDescriptor InvalidAsyncPhaseSignature = Create(
+        DiagnosticIds.InvalidAsyncPhaseSignature,
+        nameof(Messages.PSA1009Title),
+        nameof(Messages.PSA1009Message),
+        nameof(Messages.PSA1009Description),
+        ReliabilityCategory,
+        DiagnosticSeverity.Warning);
+
+    /// <summary>
+    /// PSA1010: <c>[AsyncCmdlet]</c> が付いているのに、認識される <c>{Phase}Async</c> の宣言が 1 つも無い。
+    /// </summary>
+    public static readonly DiagnosticDescriptor NoValidAsyncPhaseDeclared = Create(
+        DiagnosticIds.NoValidAsyncPhaseDeclared,
+        nameof(Messages.PSA1010Title),
+        nameof(Messages.PSA1010Message),
+        nameof(Messages.PSA1010Description),
+        UsageCategory,
+        DiagnosticSeverity.Warning);
+
+    /// <summary>
+    /// PSA1011: マーカー属性が対応する基底型 (<c>Cmdlet</c> / <c>CmdletProvider</c>) を継承しない型に付いている。
+    /// </summary>
+    public static readonly DiagnosticDescriptor MarkerAttributeOnNonCmdletType = Create(
+        DiagnosticIds.MarkerAttributeOnNonCmdletType,
+        nameof(Messages.PSA1011Title),
+        nameof(Messages.PSA1011Message),
+        nameof(Messages.PSA1011Description),
+        UsageCategory,
+        DiagnosticSeverity.Warning);
+
+    /// <summary>
+    /// PSA1012: <c>[AsyncCmdlet]</c> 型で、あるフェーズを非同期化していない。
+    /// </summary>
+    /// <remarks>
+    /// 既定では <see cref="DiagnosticSeverity.Hidden"/> (= <c>.editorconfig</c> の <c>silent</c>) にする。
+    /// フェーズを非同期化しないのは大抵ただの設計判断なので警告として見せればほぼ全部がノイズになるが、
+    /// 雛形を追加する CodeFix は有用である。Silent の規則に登録された CodeFix は診断が利用者に見えなくても
+    /// IDE の電球に提示されるため、この重大度で「見せずに Fix だけ出す」が成立する
+    /// (<c>None</c> にすると提示されない)。規約として要求したいチームは <c>.editorconfig</c> で昇格できる。
+    /// </remarks>
+    public static readonly DiagnosticDescriptor AsyncPhaseNotDeclared = Create(
+        DiagnosticIds.AsyncPhaseNotDeclared,
+        nameof(Messages.PSA1012Title),
+        nameof(Messages.PSA1012Message),
+        nameof(Messages.PSA1012Description),
+        UsageCategory,
+        DiagnosticSeverity.Hidden);
 
     /// <summary>
     /// リソースからタイトル・メッセージ・説明を引いて <see cref="DiagnosticDescriptor"/> を生成する。
