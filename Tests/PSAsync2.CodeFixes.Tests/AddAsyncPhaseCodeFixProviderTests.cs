@@ -35,12 +35,127 @@ public sealed class AddAsyncPhaseCodeFixProviderTests
         var fixedSource = await ApplyAsync(source, "BeginProcessingAsync").ConfigureAwait(false);
 
         // using が無いソースなので、Simplifier は名前空間を落とせず修飾付きのまま残す。
+        // async を付けないこと (IDE0390 を立てないため) もこの実文字列で固定している。
         Assert.Contains(
             """
-                private async PSAsync2.PSTask BeginProcessingAsync(System.Threading.CancellationToken cancellationToken)
+                private PSAsync2.PSTask BeginProcessingAsync(System.Threading.CancellationToken cancellationToken)
                 {
                     throw new System.NotImplementedException();
                 }
+            """,
+            fixedSource,
+            StringComparison.Ordinal);
+    }
+
+    [TestMethod]
+    public async Task 既にあるフェーズより前のフェーズはその手前に入る()
+    {
+        // 挿入位置はフェーズの実行順に合わせる。ProcessRecordAsync だけがある型に BeginProcessingAsync を
+        // 足すなら、末尾ではなく ProcessRecordAsync の手前。
+        var source = MarkerAttributeFramework.Source + """
+
+            [PSAsync2.AsyncCmdlet]
+            public partial class C : System.Management.Automation.Cmdlet
+            {
+                PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+            }
+            """;
+
+        var fixedSource = await ApplyAsync(source, "BeginProcessingAsync").ConfigureAwait(false);
+
+        Assert.Contains(
+            """
+                private PSAsync2.PSTask BeginProcessingAsync(System.Threading.CancellationToken cancellationToken)
+                {
+                    throw new System.NotImplementedException();
+                }
+
+                PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+            """,
+            fixedSource,
+            StringComparison.Ordinal);
+    }
+
+    [TestMethod]
+    public async Task 既にあるフェーズより後のフェーズはその後ろに入る()
+    {
+        var source = MarkerAttributeFramework.Source + """
+
+            [PSAsync2.AsyncCmdlet]
+            public partial class C : System.Management.Automation.Cmdlet
+            {
+                PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+            }
+            """;
+
+        var fixedSource = await ApplyAsync(source, "EndProcessingAsync").ConfigureAwait(false);
+
+        Assert.Contains(
+            """
+                PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+
+                private PSAsync2.PSTask EndProcessingAsync(System.Threading.CancellationToken cancellationToken)
+            """,
+            fixedSource,
+            StringComparison.Ordinal);
+    }
+
+    [TestMethod]
+    public async Task 手書きの同期フェーズも並び順の目印にする()
+    {
+        // 同期版しか無いフェーズも実行順の目印にする。手書き ProcessRecord() がある型に
+        // BeginProcessingAsync を足すなら、その手前。
+        var source = MarkerAttributeFramework.Source + """
+
+            [PSAsync2.AsyncCmdlet]
+            public partial class C : System.Management.Automation.Cmdlet
+            {
+                protected override void ProcessRecord()
+                {
+                }
+            }
+            """;
+
+        var fixedSource = await ApplyAsync(source, "BeginProcessingAsync").ConfigureAwait(false);
+
+        Assert.Contains(
+            """
+                private PSAsync2.PSTask BeginProcessingAsync(System.Threading.CancellationToken cancellationToken)
+                {
+                    throw new System.NotImplementedException();
+                }
+
+                protected override void ProcessRecord()
+            """,
+            fixedSource,
+            StringComparison.Ordinal);
+    }
+
+    [TestMethod]
+    public async Task フェーズ以外のメンバは並び順の目印にしない()
+    {
+        // フェーズと無関係なメンバを目印にすると、雛形がその手前に割り込んで既存の並びを乱す。
+        // 目印はフェーズのメソッドだけなので、後のフェーズが無ければ雛形は末尾に付く。
+        var source = MarkerAttributeFramework.Source + """
+
+            [PSAsync2.AsyncCmdlet]
+            public partial class C : System.Management.Automation.Cmdlet
+            {
+                private void Helper()
+                {
+                }
+            }
+            """;
+
+        var fixedSource = await ApplyAsync(source, "EndProcessingAsync").ConfigureAwait(false);
+
+        Assert.Contains(
+            """
+                private void Helper()
+                {
+                }
+
+                private PSAsync2.PSTask EndProcessingAsync(System.Threading.CancellationToken cancellationToken)
             """,
             fixedSource,
             StringComparison.Ordinal);
@@ -71,7 +186,7 @@ public sealed class AddAsyncPhaseCodeFixProviderTests
 
         Assert.Contains(
             """
-                    private async PSTask EndProcessingAsync(CancellationToken cancellationToken)
+                    private PSTask EndProcessingAsync(CancellationToken cancellationToken)
                     {
                         throw new NotImplementedException();
                     }

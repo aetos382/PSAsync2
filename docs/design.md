@@ -802,11 +802,25 @@ IDE から呼べると有用。Roslyn はこの用途を正式に扱え、**`sil
 3. **`{Phase}Async` という名前がある（シグネチャが不正でも）** → **PSA1012 は出さない。PSA1009 の管轄**
    （直すべきメソッドが既にある状態で雛形追加を勧めるのは筋が違う）
 
-雛形には **`async` を付ける**。非同期フェーズに書くのはまず `await` を含む本体なので、利用者が自分で足す手間を省く。
-`async` の有無で投げた例外の扱いは変わらない——どちらも `RunAsyncMethod` の呼び出し元（= 生成された同期フェーズ）へ、
-同期フェーズで直接投げたのと同じようにラップされず伝播する（非 `async` は `PSTask` の生成前に抜け、`async` は
-`PSTaskState` が `ExceptionDispatchInfo` で捕捉して `GetResult` で再送出する）。この等価性は
-`AsyncMethodRunnerTests` の 3 件（`await` 後 / `await` 前 / 非 `async`）で固定している。
+雛形に **`async` は付けない**。本体が `throw new NotImplementedException();` だけなので `await` が無く、付けると
+[IDE0390](https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0390-ide0391)（メソッドは同期可能です）が
+その場で立つ——IDE の波線だけでなく、`EnforceCodeStyleInBuild` を有効にしていれば**ビルド警告としても出る**。
+CodeFix は電球から確認なしに一発で適用される操作なので、適用した直後に利用者が書いていないコードで診断が生えるのは避ける。
+`await` を書く段で利用者が `async` を足せば IDE0390 は消える（逆に `async` のまま放置すると、IDE0390 の修正候補が
+`async` の削除を勧めてくる）。Roslyn 自身の「メソッドの生成」も非 `async` の `throw new NotImplementedException();` を出す。
+
+**この選択は利用者から見た振る舞いには影響しない。** `async` の有無で投げた例外の扱いは変わらず、どちらも
+`RunAsyncMethod` の呼び出し元（= 生成された同期フェーズ）へ、同期フェーズで直接投げたのと同じようにラップされず伝播する
+（非 `async` は `PSTask` の生成前に抜け、`async` は `PSTaskState` が `ExceptionDispatchInfo` で捕捉して
+`GetResult` で再送出する）。この等価性は `AsyncMethodRunnerTests` の 3 件（`await` 後 / `await` 前 / 非 `async`）で
+固定しているので、雛形の形は IDE0390 だけを見て決められる。
+
+**挿入位置はフェーズの実行順（`BeginProcessing` → `ProcessRecord` → `EndProcessing`）に合わせる。**
+既にあるフェーズのメソッドのうち**自分より後のフェーズ**の先頭の直前へ入れ、無ければ末尾へ足す。3 フェーズが
+欠けている型で電球を 3 回押しても（あるいは FixAll 一回でも）、結果は実行順に並ぶ。同期版も並び順の目印にする——
+手書きの `ProcessRecord()` がある型に `BeginProcessingAsync` を足すなら、その手前が自然な位置になる。
+一方**フェーズと無関係なメンバは目印にしない**（目印にすると雛形がヘルパーメソッドの手前に割り込んで、
+利用者が決めた並びを乱す）。
 
 **PSA1006 は Generator の裏返しで、「非同期メソッドが死ぬ唯一のケース」だけを突く。** Generator は
 「`{Phase}Async` があり、かつ手書き同期 `{Phase}()` が無い」フェーズにだけ同期側のオーバーライドを生成する（[§9.2](#92-マーカー属性-asynccmdlet)）。

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Composition;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -90,6 +91,12 @@ public sealed class AddAsyncPhaseCodeFixProvider :
     /// <summary>
     /// <paramref name="classDeclaration"/> に <paramref name="asyncMethodName"/> の雛形を追加する。
     /// </summary>
+    /// <remarks>
+    /// 挿入位置はフェーズの実行順 (<c>BeginProcessing</c> → <c>ProcessRecord</c> → <c>EndProcessing</c>) に合わせる。
+    /// 既にあるフェーズのメソッドのうち<b>自分より後のフェーズ</b>の先頭の直前へ入れ、無ければ末尾へ足す。
+    /// 同期版も並び順の目印にする (手書きの <c>BeginProcessing()</c> がある型に <c>ProcessRecordAsync</c> を足すなら
+    /// その後ろが自然な位置になる)。フェーズと無関係なメンバは目印にしないので、それらの相対位置は動かない。
+    /// </remarks>
     private static async Task<Document> AddAsyncPhaseAsync(
         Document document,
         ClassDeclarationSyntax classDeclaration,
@@ -100,21 +107,62 @@ public sealed class AddAsyncPhaseCodeFixProvider :
             .CreateAsync(document, cancellationToken)
             .ConfigureAwait(false);
 
-        editor.AddMember(classDeclaration, CreateAsyncPhaseStub(asyncMethodName));
+        var stub = CreateAsyncPhaseStub(asyncMethodName);
+
+        var phaseOrder = GetPhaseOrder(asyncMethodName);
+
+        var laterPhase = classDeclaration.Members
+            .OfType<MethodDeclarationSyntax>()
+            .FirstOrDefault(member => GetPhaseOrder(member.Identifier.ValueText) > phaseOrder);
+
+        if (laterPhase is null)
+        {
+            editor.AddMember(classDeclaration, stub);
+        }
+        else
+        {
+            editor.InsertBefore(laterPhase, stub);
+        }
 
         return editor.GetChangedDocument();
     }
 
     /// <summary>
-    /// <c>private async PSTask {asyncMethodName}(CancellationToken cancellationToken) { throw new NotImplementedException(); }</c>
+    /// <paramref name="methodName"/> がフェーズのメソッド名なら実行順 (0 = <c>BeginProcessing</c>、
+    /// 1 = <c>ProcessRecord</c>、2 = <c>EndProcessing</c>) を、そうでなければ -1 を返す。
+    /// </summary>
+    /// <remarks>
+    /// 非フェーズを -1 にしておくことで、「自分より後のフェーズか」の比較 (<c>&gt; phaseOrder</c>) が
+    /// フェーズと無関係なメンバに対して常に偽になる。
+    /// </remarks>
+    private static int GetPhaseOrder(
+        string methodName)
+    {
+        return methodName switch
+        {
+            WellKnownTypeNames.BeginProcessing or WellKnownTypeNames.BeginProcessingAsync => 0,
+            WellKnownTypeNames.ProcessRecord or WellKnownTypeNames.ProcessRecordAsync => 1,
+            WellKnownTypeNames.EndProcessing or WellKnownTypeNames.EndProcessingAsync => 2,
+            _ => -1,
+        };
+    }
+
+    /// <summary>
+    /// <c>private PSTask {asyncMethodName}(CancellationToken cancellationToken) { throw new NotImplementedException(); }</c>
     /// の宣言構文を生成する。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b><c>async</c> を付ける。</b> 非同期フェーズに書くのはまず <c>await</c> を含む本体なので、利用者が自分で
-    /// 足す手間を省く。<c>async</c> の有無で投げた例外の扱いは変わらない — どちらも <c>RunAsyncMethod</c> の
-    /// 呼び出し元 (= 生成された同期フェーズ) へ、同期フェーズで直接投げたのと同じようにラップされず伝播する
-    /// (非 async は <c>PSTask</c> の生成前に抜け、async は <c>PSTaskState</c> が
+    /// <b><c>async</c> は付けない。</b> 本体が <c>throw</c> だけなので <c>await</c> が無く、付けると
+    /// IDE0390 (メソッドは同期可能です) がその場で警告として立つ。CodeFix は確認なしに一発で適用される操作なので、
+    /// 適用した直後に利用者が書いていないコードで警告が生えるのは避ける。<c>await</c> を書く段で利用者が
+    /// <c>async</c> を足せば IDE0390 は消える (逆に IDE0390 の修正が <c>async</c> の削除を勧めてくる)。
+    /// Roslyn 自身の「メソッドの生成」も非 async の <c>throw new NotImplementedException();</c> を出す。
+    /// </para>
+    /// <para>
+    /// なお <c>async</c> の有無で投げた例外の扱いは変わらないので、この選択は利用者から見た振る舞いに影響しない —
+    /// どちらも <c>RunAsyncMethod</c> の呼び出し元 (= 生成された同期フェーズ) へ、同期フェーズで直接投げたのと
+    /// 同じようにラップされず伝播する (非 async は <c>PSTask</c> の生成前に抜け、async は <c>PSTaskState</c> が
     /// <c>ExceptionDispatchInfo</c> で捕捉して <c>GetResult</c> で再送出する)。
     /// </para>
     /// <para>
@@ -143,8 +191,7 @@ public sealed class AddAsyncPhaseCodeFixProvider :
         return SyntaxFactory
             .MethodDeclaration(returnType, asyncMethodName)
             .WithModifiers(SyntaxFactory.TokenList(
-                SyntaxFactory.Token(SyntaxKind.PrivateKeyword),
-                SyntaxFactory.Token(SyntaxKind.AsyncKeyword)))
+                SyntaxFactory.Token(SyntaxKind.PrivateKeyword)))
             .WithParameterList(SyntaxFactory.ParameterList(SyntaxFactory.SingletonSeparatedList(
                 SyntaxFactory
                     .Parameter(SyntaxFactory.Identifier(CancellationTokenParameterName))
