@@ -1,6 +1,8 @@
 using System.Linq;
 
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace PSAsync2.Analyzers;
 
@@ -119,6 +121,35 @@ internal static class CmdletSymbols
         for (var current = type; current is not null; current = current.BaseType)
         {
             if (candidates.Any(candidate => SymbolEqualityComparer.Default.Equals(current, candidate)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// <paramref name="typeSymbol"/> が <c>partial</c> として宣言されているかを判定する。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// これは Analyzer / Generator を通じて<b>唯一、構文で判定してよい</b>条件である。<c>partial</c> はキーワードで
+    /// あり <c>using</c> エイリアスの影響を受けないため、型名の判定 (canonical name を引く必要がある) と違って
+    /// 構文上の見た目と意味が乖離しない。
+    /// </para>
+    /// <para>
+    /// <c>partial</c> はすべての宣言に必要 (欠けていれば CS0260) なので、どれか 1 つの宣言に付いていれば
+    /// その型は <c>partial</c> である。メタデータから来た型は宣言構文を持たないので <c>false</c> になる。
+    /// </para>
+    /// </remarks>
+    public static bool IsPartial(
+        INamedTypeSymbol typeSymbol)
+    {
+        foreach (var reference in typeSymbol.DeclaringSyntaxReferences)
+        {
+            if (reference.GetSyntax() is TypeDeclarationSyntax declaration &&
+                declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
             {
                 return true;
             }

@@ -1,4 +1,8 @@
+using System.Collections.Immutable;
 using System.Linq;
+
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace PSAsync2.Analyzers.Tests;
 
@@ -414,6 +418,247 @@ public sealed class AsyncCmdletGeneratorTests
     }
 
     [TestMethod]
+    public void 入れ子の型には外側のpartialごと生成してコンパイルできる()
+    {
+        // PowerShell の型探索 (InitialSessionState) は公開された入れ子型も cmdlet として受け付けるので、
+        // 入れ子型は正当な cmdlet 宣言。対象の型だけを書き出しても外側の型の中に置けないため、
+        // 外側の型も partial の入れ物として生成する必要がある。
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            namespace App
+            {
+                public partial class Outer
+                {
+                    [PSAsync2.AsyncCmdlet]
+                    public partial class C : System.Management.Automation.Cmdlet
+                    {
+                        PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+                    }
+                }
+            }
+            """;
+
+        var generated = GetGeneratedSource(source);
+
+        Assert.Contains("partial class Outer", generated);
+        Assert.Contains(
+            "protected override void ProcessRecord() => global::PSAsync2.CmdletExtensions.RunAsyncMethod(this, this.ProcessRecordAsync);",
+            generated);
+
+        // 生成物を元のソースと一緒にコンパイルしてエラーが出ないこと (入れ物の開閉が対応していること) を確認する。
+        AssertGeneratedSourceCompiles(source);
+    }
+
+    [TestMethod]
+    public void 二重に入れ子になった型でも生成できる()
+    {
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            namespace App
+            {
+                public partial class Outer
+                {
+                    public partial class Middle
+                    {
+                        [PSAsync2.AsyncCmdlet]
+                        public partial class C : System.Management.Automation.Cmdlet
+                        {
+                            PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+                        }
+                    }
+                }
+            }
+            """;
+
+        var generated = GetGeneratedSource(source);
+
+        Assert.Contains("partial class Outer", generated);
+        Assert.Contains("partial class Middle", generated);
+
+        AssertGeneratedSourceCompiles(source);
+    }
+
+    [TestMethod]
+    public void 外側の型がclassでなくても同じ種類のキーワードで入れ物を生成する()
+    {
+        // 入れ子型を持てるのは class だけではない。partial 宣言では型の種類が一致していなければ CS0261 になるので、
+        // 入れ物は元の宣言と同じキーワードで書き出す必要がある。
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            namespace App
+            {
+                public partial struct Outer
+                {
+                    [PSAsync2.AsyncCmdlet]
+                    public partial class C : System.Management.Automation.Cmdlet
+                    {
+                        PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+                    }
+                }
+            }
+            """;
+
+        var generated = GetGeneratedSource(source);
+
+        Assert.Contains("partial struct Outer", generated);
+
+        AssertGeneratedSourceCompiles(source);
+    }
+
+    [TestMethod]
+    public void 外側の型がrecordでも同じ種類のキーワードで入れ物を生成する()
+    {
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            namespace App
+            {
+                public partial record Outer
+                {
+                    [PSAsync2.AsyncCmdlet]
+                    public partial class C : System.Management.Automation.Cmdlet
+                    {
+                        PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+                    }
+                }
+            }
+            """;
+
+        var generated = GetGeneratedSource(source);
+
+        Assert.Contains("partial record Outer", generated);
+
+        AssertGeneratedSourceCompiles(source);
+    }
+
+    [TestMethod]
+    public void 外側の型がpartialでなければ生成しない()
+    {
+        // partial 宣言は外側の型にも必要 (欠けていると CS0260)。外側を partial として生成しても、
+        // 利用者側の外側宣言に partial が無ければコンパイルできないので、生成そのものを見送る。
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            namespace App
+            {
+                public class Outer
+                {
+                    [PSAsync2.AsyncCmdlet]
+                    public partial class C : System.Management.Automation.Cmdlet
+                    {
+                        PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+                    }
+                }
+            }
+            """;
+
+        Assert.IsFalse(
+            TryGetGeneratedSource(source, out _),
+            "外側が partial でなければ生成物はコンパイルできないので生成しないはず。");
+    }
+
+    [TestMethod]
+    public void ジェネリック型には生成しない()
+    {
+        // 開いたジェネリック型はインスタンス化できないので PowerShell は cmdlet として受け付けない。
+        // 配線を生成しても無意味なので対象外にする。
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            namespace App
+            {
+                [PSAsync2.AsyncCmdlet]
+                public partial class C<T> : System.Management.Automation.Cmdlet
+                {
+                    PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+                }
+            }
+            """;
+
+        Assert.IsFalse(
+            TryGetGeneratedSource(source, out _),
+            "ジェネリック型は cmdlet になれないので生成しないはず。");
+    }
+
+    [TestMethod]
+    public void 外側がジェネリックな入れ子の型には生成しない()
+    {
+        // 外側が開いたジェネリックなら、内側も具体化されない限りインスタンス化できない。
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            namespace App
+            {
+                public partial class Outer<T>
+                {
+                    [PSAsync2.AsyncCmdlet]
+                    public partial class C : System.Management.Automation.Cmdlet
+                    {
+                        PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+                    }
+                }
+            }
+            """;
+
+        Assert.IsFalse(
+            TryGetGeneratedSource(source, out _),
+            "外側がジェネリックなら cmdlet になれないので生成しないはず。");
+    }
+
+    [TestMethod]
+    public void 別々の外側の型にある同名の入れ子型でもヒント名が衝突しない()
+    {
+        // ヒント名に外側の型を含めないと A.C と B.C で衝突し、Generator が例外を投げる。
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            namespace App
+            {
+                public partial class A
+                {
+                    [PSAsync2.AsyncCmdlet]
+                    public partial class C : System.Management.Automation.Cmdlet
+                    {
+                        PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+                    }
+                }
+
+                public partial class B
+                {
+                    [PSAsync2.AsyncCmdlet]
+                    public partial class C : System.Management.Automation.Cmdlet
+                    {
+                        PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+                    }
+                }
+            }
+            """;
+
+        var generatedSources = GetGeneratedSources(source);
+
+        Assert.HasCount(2, generatedSources);
+
+        AssertGeneratedSourceCompiles(source);
+    }
+
+    [TestMethod]
+    public void グローバル名前空間の入れ子の型にも生成できる()
+    {
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            public partial class Outer
+            {
+                [PSAsync2.AsyncCmdlet]
+                public partial class C : System.Management.Automation.Cmdlet
+                {
+                    PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+                }
+            }
+            """;
+
+        var generated = GetGeneratedSource(source);
+
+        Assert.Contains("partial class Outer", generated);
+
+        AssertGeneratedSourceCompiles(source);
+    }
+
+    [TestMethod]
     public void Generator_runs_without_errors_on_empty_source()
     {
         var compilation = RoslynTestHost.CreateCompilation("// empty");
@@ -444,11 +689,30 @@ public sealed class AsyncCmdletGeneratorTests
 
     /// <summary>
     /// <paramref name="source" /> に Generator を走らせ、生成されたソースがあればその本文を <paramref name="generated" /> に
-    /// 入れて <c>true</c> を返す。Generator が例外を投げたり診断を出したりしていないことも確認する。
+    /// 入れて <c>true</c> を返す。生成物が複数ある場合はアサーションで失敗する。
     /// </summary>
     private static bool TryGetGeneratedSource(
         string source,
         out string generated)
+    {
+        var generatedSources = GetGeneratedSources(source);
+
+        if (generatedSources.IsEmpty)
+        {
+            generated = string.Empty;
+            return false;
+        }
+
+        generated = generatedSources.Single();
+        return true;
+    }
+
+    /// <summary>
+    /// <paramref name="source" /> に Generator を走らせ、生成されたすべてのソースの本文を返す。
+    /// Generator が例外を投げたり診断を出したりしていないことも確認する。
+    /// </summary>
+    private static ImmutableArray<string> GetGeneratedSources(
+        string source)
     {
         var compilation = RoslynTestHost.CreateCompilation(source);
 
@@ -463,15 +727,41 @@ public sealed class AsyncCmdletGeneratorTests
             generatorResult.Diagnostics.IsEmpty,
             "Generator が診断を出した: " + string.Join("; ", generatorResult.Diagnostics.Select(static d => d.ToString())));
 
-        var generatedSources = generatorResult.GeneratedSources;
+        return generatorResult.GeneratedSources
+            .Select(static generatedSource => generatedSource.SourceText.ToString())
+            .ToImmutableArray();
+    }
 
-        if (generatedSources.IsEmpty)
-        {
-            generated = string.Empty;
-            return false;
-        }
+    /// <summary>
+    /// <paramref name="source" /> に Generator を走らせ、生成物を含めたコンパイルにエラーが出ないことを確認する。
+    /// </summary>
+    /// <remarks>
+    /// 生成された文字列を照合するだけでは、入れ子の <c>partial</c> の入れ物の開閉が対応しているか、
+    /// 生成した配線が実際に基底のメソッドをオーバーライドできているかを確かめられない。
+    /// </remarks>
+    private static void AssertGeneratedSourceCompiles(
+        string source)
+    {
+        var compilation = RoslynTestHost.CreateCompilation(source);
 
-        generated = generatedSources.Single().SourceText.ToString();
-        return true;
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new AsyncCmdletGenerator());
+
+        driver = driver.RunGeneratorsAndUpdateCompilation(
+            compilation,
+            out var updatedCompilation,
+            out var generatorDiagnostics);
+
+        Assert.IsTrue(
+            generatorDiagnostics.IsEmpty,
+            "Generator が診断を出した: " + string.Join("; ", generatorDiagnostics.Select(static d => d.ToString())));
+
+        var errors = updatedCompilation
+            .GetDiagnostics()
+            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToImmutableArray();
+
+        Assert.IsTrue(
+            errors.IsEmpty,
+            "生成物を含めたコンパイルがエラーになった: " + string.Join("; ", errors.Select(static d => d.ToString())));
     }
 }

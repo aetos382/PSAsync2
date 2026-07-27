@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -86,10 +87,9 @@ public sealed class AsyncCmdletGenerator :
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        var classDeclaration = (ClassDeclarationSyntax)context.TargetNode;
-
-        // partial でなければメンバを追記できない。誤用は Analyzer 側の責務なので、ここでは黙って何もしない。
-        if (!classDeclaration.Modifiers.Any(SyntaxKind.PartialKeyword))
+        // partial でなければメンバを追記できない (入れ子なら外側の型もすべて partial である必要がある)。
+        // ジェネリック型はインスタンス化できず cmdlet になれない。誤用は Analyzer 側の責務なので、ここでは黙って何もしない。
+        if (!CanGenerateFor(typeSymbol))
         {
             return null;
         }
@@ -120,15 +120,12 @@ public sealed class AsyncCmdletGenerator :
             !CmdletSymbols.HasPipelineStopToken(compilation) &&
             !DeclaresSyncMember(typeSymbol, WellKnownTypeNames.StopProcessing);
 
-        return new GenerationTarget(
-            Namespace: typeSymbol.ContainingNamespace.IsGlobalNamespace
-                ? null
-                : typeSymbol.ContainingNamespace.ToDisplayString(),
-            TypeName: typeSymbol.Name,
-            GenerateBegin: beginPhase,
-            GenerateProcess: processPhase,
-            GenerateEnd: endPhase,
-            GenerateStopProcessing: generateStopProcessing);
+        return CreateTarget(
+            typeSymbol,
+            generateBegin: beginPhase,
+            generateProcess: processPhase,
+            generateEnd: endPhase,
+            generateStopProcessing: generateStopProcessing);
     }
 
     /// <summary>
@@ -156,10 +153,9 @@ public sealed class AsyncCmdletGenerator :
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        var classDeclaration = (ClassDeclarationSyntax)context.TargetNode;
-
-        // partial でなければメンバを追記できない。誤用は Analyzer 側の責務なので、ここでは黙って何もしない。
-        if (!classDeclaration.Modifiers.Any(SyntaxKind.PartialKeyword))
+        // partial でなければメンバを追記できない (入れ子なら外側の型もすべて partial である必要がある)。
+        // ジェネリック型はインスタンス化できずプロバイダーになれない。誤用は Analyzer 側の責務なので、ここでは黙って何もしない。
+        if (!CanGenerateFor(typeSymbol))
         {
             return null;
         }
@@ -178,15 +174,91 @@ public sealed class AsyncCmdletGenerator :
             return null;
         }
 
+        return CreateTarget(
+            typeSymbol,
+            generateBegin: false,
+            generateProcess: false,
+            generateEnd: false,
+            generateStopProcessing: true);
+    }
+
+    /// <summary>
+    /// この型に配線を追記できるか (= 生成物が正しくコンパイルできるか) を判定する。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b><c>partial</c> は入れ子の外側すべてに必要。</b> 生成側は外側の型も <c>partial</c> として書き出すため、
+    /// 利用者側の外側宣言に <c>partial</c> が無いと CS0260 になる。よって外側を遡って全段が <c>partial</c> で
+    /// あることを確かめる。
+    /// </para>
+    /// <para>
+    /// <b>ジェネリック型は生成対象にしない。</b> PowerShell の型探索 (<c>InitialSessionState</c>) は
+    /// アセンブリの公開型のうちインスタンス化できるものだけを cmdlet / プロバイダーとして受け付けるため、
+    /// 開いたジェネリック型は cmdlet になれない。生成しても無意味なので除外する
+    /// (型引数を書き出す必要も無くなる)。外側にジェネリック型があるケースも同様。
+    /// </para>
+    /// </remarks>
+    private static bool CanGenerateFor(
+        INamedTypeSymbol typeSymbol)
+    {
+        for (var current = typeSymbol; current is not null; current = current.ContainingType)
+        {
+            if (!CmdletSymbols.IsPartial(current) || !current.TypeParameters.IsEmpty)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 生成に必要な情報を <see cref="GenerationTarget"/> にまとめる。入れ子型なら、外側の型を外側から内側の順に
+    /// 並べた名前の列を持たせる (生成側でその分だけ <c>partial</c> の入れ物を書き出す)。
+    /// </summary>
+    private static GenerationTarget CreateTarget(
+        INamedTypeSymbol typeSymbol,
+        bool generateBegin,
+        bool generateProcess,
+        bool generateEnd,
+        bool generateStopProcessing)
+    {
+        var containingTypes = ImmutableArray.CreateBuilder<ContainingType>();
+
+        for (var outer = typeSymbol.ContainingType; outer is not null; outer = outer.ContainingType)
+        {
+            containingTypes.Insert(0, new ContainingType(GetTypeKeyword(outer), outer.Name));
+        }
+
         return new GenerationTarget(
             Namespace: typeSymbol.ContainingNamespace.IsGlobalNamespace
                 ? null
                 : typeSymbol.ContainingNamespace.ToDisplayString(),
+            ContainingTypes: new EquatableArray<ContainingType>(containingTypes.ToImmutable()),
             TypeName: typeSymbol.Name,
-            GenerateBegin: false,
-            GenerateProcess: false,
-            GenerateEnd: false,
-            GenerateStopProcessing: true);
+            GenerateBegin: generateBegin,
+            GenerateProcess: generateProcess,
+            GenerateEnd: generateEnd,
+            GenerateStopProcessing: generateStopProcessing);
+    }
+
+    /// <summary>
+    /// <paramref name="typeSymbol"/> の宣言に使うキーワード (<c>class</c> / <c>struct</c> / <c>interface</c> /
+    /// <c>record</c> / <c>record struct</c>) を返す。
+    /// </summary>
+    /// <remarks>
+    /// 入れ子の外側の型は <c>class</c> とは限らない。<c>partial</c> 宣言では型の種類が一致していなければ
+    /// CS0261 になるため、入れ物を書き出すときは元の宣言と同じキーワードを使う必要がある。
+    /// </remarks>
+    private static string GetTypeKeyword(
+        INamedTypeSymbol typeSymbol)
+    {
+        return typeSymbol.TypeKind switch
+        {
+            TypeKind.Struct => typeSymbol.IsRecord ? "record struct" : "struct",
+            TypeKind.Interface => "interface",
+            _ => typeSymbol.IsRecord ? "record" : "class",
+        };
     }
 
     /// <summary>
@@ -238,6 +310,12 @@ public sealed class AsyncCmdletGenerator :
     /// <summary>
     /// 抽出した <paramref name="target"/> から配線ソースを生成し、コンパイルに追加する。
     /// </summary>
+    /// <remarks>
+    /// 入れ子型の場合、対象の型だけを書いても外側の型の中に置けないので、外側の型も <c>partial</c> の入れ物として
+    /// 外側から順に書き出す。<c>partial</c> 宣言では修飾子やアクセシビリティ・基底型の再記述が不要なので、
+    /// 入れ物は型名だけで足りる (ただし利用者側の宣言も <c>partial</c> でなければ CS0260 になるため、
+    /// 生成の可否は <see cref="CanGenerateFor"/> で外側まで遡って確かめてある)。
+    /// </remarks>
     private static void Emit(
         SourceProductionContext context,
         GenerationTarget target)
@@ -255,6 +333,20 @@ public sealed class AsyncCmdletGenerator :
             builder.Append("namespace ").Append(target.Namespace).AppendLine();
             builder.AppendLine("{");
             indent = "    ";
+        }
+
+        // 入れ子型なら、外側の型を外側から順に partial の入れ物として開く。
+        foreach (var containingType in target.ContainingTypes)
+        {
+            builder
+                .Append(indent)
+                .Append("partial ")
+                .Append(containingType.Keyword)
+                .Append(' ')
+                .Append(containingType.Name)
+                .AppendLine();
+            builder.Append(indent).AppendLine("{");
+            indent += "    ";
         }
 
         builder.Append(indent).Append("partial class ").Append(target.TypeName).AppendLine();
@@ -284,16 +376,44 @@ public sealed class AsyncCmdletGenerator :
 
         builder.Append(indent).AppendLine("}");
 
+        // 開いた入れ物を内側から閉じる。
+        for (var i = 0; i < target.ContainingTypes.Count; ++i)
+        {
+            indent = indent.Substring(4);
+            builder.Append(indent).AppendLine("}");
+        }
+
         if (target.Namespace is not null)
         {
             builder.AppendLine("}");
         }
 
-        var hintName = target.Namespace is null
-            ? $"{target.TypeName}.g.cs"
-            : $"{target.Namespace}.{target.TypeName}.g.cs";
+        context.AddSource(GetHintName(target), SourceText.From(builder.ToString(), Encoding.UTF8));
+    }
 
-        context.AddSource(hintName, SourceText.From(builder.ToString(), Encoding.UTF8));
+    /// <summary>
+    /// 生成ファイルのヒント名 (プロジェクト内で一意でなければならない) を作る。
+    /// </summary>
+    /// <remarks>
+    /// 名前空間・外側の型・対象の型をすべて連ねる。外側の型を含めないと、別々の型の中の同名の入れ子型
+    /// (<c>A.C</c> と <c>B.C</c>) でヒント名が衝突する。
+    /// </remarks>
+    private static string GetHintName(
+        GenerationTarget target)
+    {
+        var builder = new StringBuilder();
+
+        if (target.Namespace is not null)
+        {
+            builder.Append(target.Namespace).Append('.');
+        }
+
+        foreach (var containingType in target.ContainingTypes)
+        {
+            builder.Append(containingType.Name).Append('.');
+        }
+
+        return builder.Append(target.TypeName).Append(".g.cs").ToString();
     }
 
     /// <summary>
@@ -343,11 +463,33 @@ public sealed class AsyncCmdletGenerator :
     /// <summary>
     /// 1 つの <c>[AsyncCmdlet]</c> partial クラスについて、生成に必要な情報を保持する不変レコード。
     /// </summary>
+    /// <param name="Namespace">対象の型を包む名前空間。グローバル名前空間なら <c>null</c>。</param>
+    /// <param name="ContainingTypes">
+    /// 入れ子型の場合、対象を包む外側の型を<b>外側から内側の順</b>に並べたもの。入れ子でなければ空。
+    /// </param>
+    /// <param name="TypeName">対象の型の名前。</param>
+    /// <param name="GenerateBegin"><c>BeginProcessing</c> の配線を生成するか。</param>
+    /// <param name="GenerateProcess"><c>ProcessRecord</c> の配線を生成するか。</param>
+    /// <param name="GenerateEnd"><c>EndProcessing</c> の配線を生成するか。</param>
+    /// <param name="GenerateStopProcessing"><c>StopProcessing</c> の配線を生成するか。</param>
     private sealed record GenerationTarget(
         string? Namespace,
+        EquatableArray<ContainingType> ContainingTypes,
         string TypeName,
         bool GenerateBegin,
         bool GenerateProcess,
         bool GenerateEnd,
         bool GenerateStopProcessing);
+
+    /// <summary>
+    /// 入れ子の対象を包む外側の型 1 つ分の情報。
+    /// </summary>
+    /// <param name="Keyword">
+    /// 宣言に使うキーワード (<c>class</c> / <c>struct</c> / <c>interface</c> / <c>record</c> / <c>record struct</c>)。
+    /// <c>partial</c> 宣言では型の種類が一致していなければ CS0261 になるため保持する。
+    /// </param>
+    /// <param name="Name">型の名前。</param>
+    private sealed record ContainingType(
+        string Keyword,
+        string Name);
 }

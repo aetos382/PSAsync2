@@ -631,6 +631,21 @@ Cmdlet が非同期を使う経路は 3 つある：①基底クラス継承（`
   Generator と二重発火する。マーカー属性付き `partial` かつ手書き `StopProcessing` 無し（＝ Generator が生成する条件）なら
   診断を出さない（[AsyncCmdletAnalyzer](../Analyzers/PSAsync2.Analyzers/AsyncCmdletAnalyzer.cs) の `GeneratesStopProcessing`）。
   この相互作用はサンプル [TestProvider](../Sources/PSAsync2.SampleModule/TestProvider.cs) のドッグフーディングで発見した。
+- **入れ子型には外側の型ごと `partial` の入れ物を生成する。** PowerShell の型探索（`InitialSessionState`）は
+  アセンブリの公開型を走査するとき**入れ子型も候補に含める**ので、`Outer.MyCmdlet` は正当な cmdlet 宣言である。
+  ところが生成側が `namespace` + `partial class {TypeName}` しか出さないと、対象の型を外側の型の中に置けず
+  生成ファイルがコンパイルできない。よって外側の型を外側から順に `partial` の入れ物として書き出す。このとき
+  ①**`partial` は入れ子の全段に必要**（欠けていれば CS0260）なので、外側を遡って全段が `partial` であることを
+  確かめてから生成する（1 段でも欠けていれば黙って何も生成しない）、②**入れ物のキーワードは元の宣言と一致させる**
+  （`class` / `struct` / `record` / `record struct` / `interface`。不一致は CS0261。入れ子型を持てるのは class だけではない）、
+  ③修飾子・アクセシビリティ・基底型は `partial` 宣言では再記述不要なので入れ物には書かない、の 3 点が制約になる。
+  併せて**ヒント名に名前空間と外側の型をすべて連ねる**（含めないと `A.C` と `B.C` で衝突して Generator が例外を投げる）。
+- **ジェネリック型は生成対象から外す。** `InitialSessionState` はインスタンス化できる型しか cmdlet / プロバイダーとして
+  受け付けないため、開いたジェネリック型（対象自身が、あるいは外側のいずれかがジェネリック）は cmdlet になれない。
+  配線を生成しても実行時に到達しないので生成しない（型引数を書き出す必要も消える）。
+- **生成モデルに `ImmutableArray<T>` を直接持たせない。** 上記の「外側の型の列」のようにモデルが配列を含むと、
+  `ImmutableArray<T>` の等価性が**内部配列の参照**で決まるためインクリメンタル生成のキャッシュが毎編集でミスする。
+  要素の値で比較する `EquatableArray<T>`（[EquatableArray.cs](../Analyzers/PSAsync2.Analyzers/EquatableArray.cs)）でラップする。
 - **`AsyncMethodRunner.RunAsyncMethod` は `internal`、公開入口は `CmdletExtensions`。** 生成コードも利用者コードも
   `global::PSAsync2.CmdletExtensions.RunAsyncMethod(this, …)` の糖衣拡張を通す。static 本体と拡張の両方を public にする必要はなく、
   入口を 1 つに絞る（実装本体は static 側に残るので目標 6 の直呼びの道は拡張メソッド経由で維持される）。

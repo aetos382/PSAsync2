@@ -435,26 +435,8 @@ public sealed class AsyncCmdletAnalyzer :
         INamedTypeSymbol typeSymbol,
         string attributeMetadataName)
     {
-        return IsPartial(typeSymbol)
+        return CmdletSymbols.IsPartial(typeSymbol)
             && HasAttribute(compilation, typeSymbol, attributeMetadataName);
-    }
-
-    /// <summary>
-    /// この型が <c>partial</c> として宣言されているかを判定する。
-    /// </summary>
-    private static bool IsPartial(
-        INamedTypeSymbol typeSymbol)
-    {
-        foreach (var reference in typeSymbol.DeclaringSyntaxReferences)
-        {
-            if (reference.GetSyntax() is TypeDeclarationSyntax declaration &&
-                declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>
