@@ -30,7 +30,22 @@ internal static class RoslynTestHost
         string assemblyName = "Tests",
         params MetadataReference[] additionalReferences)
     {
-        var syntaxTree = CSharpSyntaxTree.ParseText(source);
+        return CreateCompilation([source], assemblyName, additionalReferences);
+    }
+
+    /// <summary>
+    /// 複数のソース文字列（それぞれ別のファイルに相当）から C# コンパイルを生成する。
+    /// </summary>
+    /// <remarks>
+    /// <c>partial</c> 型の宣言が複数ファイルに分かれている状況を再現するために使う。Analyzer が宣言単位ではなく
+    /// シンボル単位で型を見ていることの検証には、1 つのソース文字列では不足で、ツリーを分ける必要がある。
+    /// </remarks>
+    public static CSharpCompilation CreateCompilation(
+        string[] sources,
+        string assemblyName = "Tests",
+        params MetadataReference[] additionalReferences)
+    {
+        var syntaxTrees = sources.Select(static source => CSharpSyntaxTree.ParseText(source));
 
         var references = Basic.Reference.Assemblies.Net100.References.All
             .Cast<MetadataReference>()
@@ -40,7 +55,7 @@ internal static class RoslynTestHost
 
         return CSharpCompilation.Create(
             assemblyName,
-            [syntaxTree],
+            syntaxTrees,
             references,
             options);
     }

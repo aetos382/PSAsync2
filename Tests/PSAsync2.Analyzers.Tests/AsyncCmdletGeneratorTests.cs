@@ -193,6 +193,60 @@ public sealed class AsyncCmdletGeneratorTests
     }
 
     [TestMethod]
+    public void 引数が同名の別のCancellationToken型なら生成しない()
+    {
+        // トリガ判定を単純名で行うと、自作の同名型を受けるメソッドまで非同期フェーズと誤判定してしまう。
+        // その場合 RunAsyncMethod へのオーバーロード解決に失敗し、利用者が書いていない生成ファイル上で
+        // コンパイルエラーになる。判定はメタデータ名 (canonical) で行うため、ここでは生成しない。
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            namespace My
+            {
+                public readonly struct CancellationToken { }
+            }
+
+            namespace App
+            {
+                [PSAsync2.AsyncCmdlet]
+                partial class C : System.Management.Automation.Cmdlet
+                {
+                    PSAsync2.PSTask ProcessRecordAsync(My.CancellationToken ct) => default;
+                }
+            }
+            """;
+
+        Assert.IsFalse(
+            TryGetGeneratedSource(source, out _),
+            "System.Threading.CancellationToken 以外を受けるメソッドは非同期フェーズではないので生成しないはず。");
+    }
+
+    [TestMethod]
+    public void CancellationTokenをエイリアスで書いても生成する()
+    {
+        // 逆に、エイリアス経由で正しい型を書いている場合は生成しなければならない
+        // (判定はシンボルで行うため、構文上の名前がどうであれ結果は変わらない)。
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            namespace App
+            {
+                using Ct = System.Threading.CancellationToken;
+
+                [PSAsync2.AsyncCmdlet]
+                partial class C : System.Management.Automation.Cmdlet
+                {
+                    PSAsync2.PSTask ProcessRecordAsync(Ct ct) => default;
+                }
+            }
+            """;
+
+        var generated = GetGeneratedSource(source);
+
+        Assert.Contains(
+            "protected override void ProcessRecord() => global::PSAsync2.CmdletExtensions.RunAsyncMethod(this, this.ProcessRecordAsync);",
+            generated);
+    }
+
+    [TestMethod]
     public void 非partialな型には生成しない()
     {
         var source = Framework(hasPipelineStopToken: true) + """

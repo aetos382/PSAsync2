@@ -11,6 +11,9 @@ internal static class WellKnownTypeNames
     /// <summary>ジェネリックの <c>PSAsync2.PSTask&lt;T&gt;</c>。</summary>
     public const string PSTaskOfT = "PSAsync2.PSTask`1";
 
+    /// <summary><c>System.Threading.CancellationToken</c>。非同期フェーズの唯一の引数の型。</summary>
+    public const string CancellationToken = "System.Threading.CancellationToken";
+
     /// <summary><c>System.Management.Automation.Cmdlet</c>。</summary>
     public const string Cmdlet = "System.Management.Automation.Cmdlet";
 
@@ -70,4 +73,16 @@ internal static class WellKnownTypeNames
 
     /// <summary><c>ConfigureAwait(ConfigureAwaitOptions)</c> の引数型 <c>System.Threading.Tasks.ConfigureAwaitOptions</c>。</summary>
     public const string ConfigureAwaitOptions = "System.Threading.Tasks.ConfigureAwaitOptions";
+
+    /// <summary><c>System.Threading.Tasks.Task</c>。<c>ConfigureAwait</c> の宣言型の判定に使う。</summary>
+    public const string Task = "System.Threading.Tasks.Task";
+
+    /// <summary><c>System.Threading.Tasks.Task&lt;T&gt;</c>。</summary>
+    public const string TaskOfT = "System.Threading.Tasks.Task`1";
+
+    /// <summary><c>System.Threading.Tasks.ValueTask</c>。</summary>
+    public const string ValueTask = "System.Threading.Tasks.ValueTask";
+
+    /// <summary><c>System.Threading.Tasks.ValueTask&lt;T&gt;</c>。</summary>
+    public const string ValueTaskOfT = "System.Threading.Tasks.ValueTask`1";
 }

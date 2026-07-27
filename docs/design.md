@@ -700,6 +700,27 @@ CodeFix は付けない（同期側の既存処理と `RunAsyncMethod` 呼び出
 手書き断片だけを見て「未配線」と報告すると Generator と二重発火する。この抑制条件（[§9.2](#92-マーカー属性-asynccmdlet)）は
 サンプル [TestProvider](../Sources/PSAsync2.SampleModule/TestProvider.cs) のドッグフーディングで PSA1003 が誤発火して判明した。
 
+**型の検査は宣言（構文）単位ではなくシンボル単位で登録する。** `partial` 型は宣言が複数ファイルに分かれ得るので、
+`RegisterSyntaxNodeAction(…, ClassDeclaration)` では宣言ごとにアクションが発火し、各宣言からは自分の直下のメンバしか
+見えない。これは実害のある取りこぼしと誤発火を生む——別ファイルの `partial` に `StopProcessing` を正しく書いている型で
+PSA1001 が誤発火し、逆に「`RunAsyncMethod` を呼ぶ宣言」と「`StopProcessing` の宣言」が別ファイルの型では PSA1002 を
+取りこぼす。同じ診断が宣言の数だけ重複報告される問題も起きる。Generator 側は `typeSymbol.GetMembers()` で全宣言の
+メンバを見るので、構文単位のままでは Generator と Analyzer で型の見え方が食い違い、上記の抑制条件も噛み合わない。
+
+ただし素の `RegisterSymbolAction` からはメソッド本体（呼び出し式）が見えず、本体を見るために
+`Compilation.GetSemanticModel` を呼ぶのは禁じ手（RS1030：解析対象外のツリーのモデルを作り直してキャッシュを無駄にし、
+IDE の増分解析を壊す）。そこで **`RegisterSymbolStartAction` で型のスコープを開き、その中に入れ子で登録した構文
+アクションに与えられた `SemanticModel` で呼び出しを観測して事実を蓄積し、`RegisterSymbolEndAction` で型ごとに一度だけ
+報告する**（Roslyn の言う stateful analyzer）。`EnableConcurrentExecution` 下では同一型の複数宣言の観測が並行しうるため、
+蓄積先は `ConcurrentDictionary`（`dotnet/roslyn-analyzers` 自身も同じ構造を取る）。
+
+**構文上の型名は alias である可能性を疑い、シンボルの canonical name（メタデータ名）で判定する。** `using Ct = …;` や
+利用者定義の同名型があるため、`CancellationToken` や `ConfigureAwait` の宣言型を単純名で判定してはならない
+（判定は [CmdletSymbols](../Analyzers/PSAsync2.Analyzers/CmdletSymbols.cs) に集約）。誤判定の害は非対称で、特に
+Generator のトリガ条件を単純名で見ると、`My.CancellationToken` を受けるメソッドを非同期フェーズと誤認して配線を生成し、
+**利用者が書いていない生成ファイル上でコンパイルエラーを作る**。逆にエイリアス経由で正しい型を書いている場合は
+生成しなければならない。例外は `partial` の検査で、これはキーワードでありエイリアスの影響を受けないため構文で判定する。
+
 **層 1 が使えるかは TargetFramework 文字列ではなくメタデータの機能検出で判定する。** net10.0（PS 7.6+）は
 `PipelineStopToken` 自動吸収で StopProcessing が不要になるが、これを「TFM が `net10.0` か」で判定するのは脆い
 （TFM 表記の揺れ・将来の shim 追従不可）。代わりに **`Compilation.GetTypeByMetadataName("System.Management.Automation.Cmdlet")`

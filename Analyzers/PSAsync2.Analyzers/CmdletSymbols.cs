@@ -59,6 +59,49 @@ internal static class CmdletSymbols
     }
 
     /// <summary>
+    /// <paramref name="type"/> が BCL の <c>Task</c> / <c>Task&lt;T&gt;</c> / <c>ValueTask</c> /
+    /// <c>ValueTask&lt;T&gt;</c> のいずれかかどうかを判定する。
+    /// </summary>
+    /// <remarks>
+    /// <c>ConfigureAwait</c> の宣言型の判定に使う。名前が <c>ConfigureAwait</c> のメソッドは利用者が自作の
+    /// awaitable にも定義できるため、宣言型を確かめずに「冗長」と決めつけてはならない。冗長と言えるのは
+    /// 「継続の再開先の指定でしかない」と意味論が判っている BCL の 2 つのオーバーロードだけである
+    /// (詳細は <see cref="AsyncCmdletAnalyzer"/> の PSA1004)。
+    /// </remarks>
+    public static bool IsBclTaskLikeType(
+        ITypeSymbol? type,
+        Compilation compilation)
+    {
+        if (type is not INamedTypeSymbol namedType)
+        {
+            return false;
+        }
+
+        var definition = namedType.OriginalDefinition;
+
+        return MatchesAnyWellKnownType(compilation, WellKnownTypeNames.Task, definition)
+            || MatchesAnyWellKnownType(compilation, WellKnownTypeNames.TaskOfT, definition)
+            || MatchesAnyWellKnownType(compilation, WellKnownTypeNames.ValueTask, definition)
+            || MatchesAnyWellKnownType(compilation, WellKnownTypeNames.ValueTaskOfT, definition);
+    }
+
+    /// <summary>
+    /// <paramref name="type"/> が <c>System.Threading.CancellationToken</c> かどうかを判定する。
+    /// </summary>
+    /// <remarks>
+    /// 単純名 (<c>Name</c>) の一致で済ませてはならない。利用者が自作の同名型 (<c>My.Own.CancellationToken</c>) や
+    /// <c>using CancellationToken = …;</c> のエイリアスを使っていると、非同期フェーズのトリガ条件を満たしたと
+    /// 誤判定して <c>RunAsyncMethod(this, this.{Phase}Async)</c> を生成し、オーバーロード解決に失敗する
+    /// コンパイルエラーを<b>利用者が書いていない生成ファイル上に</b>作ってしまう。
+    /// </remarks>
+    public static bool IsCancellationTokenType(
+        ITypeSymbol? type,
+        Compilation compilation)
+    {
+        return MatchesAnyWellKnownType(compilation, WellKnownTypeNames.CancellationToken, type);
+    }
+
+    /// <summary>
     /// <paramref name="type"/> が、<paramref name="metadataName"/> のメタデータ名を持つ型のいずれかと等しいか、
     /// もしくはそれを継承しているかを判定する。
     /// </summary>

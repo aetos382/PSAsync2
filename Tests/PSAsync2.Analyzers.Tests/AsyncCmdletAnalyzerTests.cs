@@ -428,6 +428,55 @@ public sealed class AsyncCmdletAnalyzerTests
     }
 
     [TestMethod]
+    public async Task 自作awaitableのConfigureAwaitにはPSA1004は出ない()
+    {
+        // ConfigureAwait という名前のメソッドは利用者が自作の awaitable にも定義できる。その意味論は判らないので
+        // 冗長と決めつけてはならない。冗長と言えるのは意味論が判っている BCL の 2 つのオーバーロードだけ。
+        var source = Framework(hasPipelineStopToken: false) + """
+
+            class MyAwaitable
+            {
+                public MyAwaitable ConfigureAwait(bool continueOnCapturedContext) => this;
+                public System.Runtime.CompilerServices.TaskAwaiter GetAwaiter() => default;
+            }
+
+            class C
+            {
+                async PSAsync2.PSTask M()
+                {
+                    await new MyAwaitable().ConfigureAwait(false);
+                }
+            }
+            """;
+
+        await AssertNoneReportedAsync(source).ConfigureAwait(false);
+    }
+
+    [TestMethod]
+    public async Task AsyncCmdlet属性の型で別型のCancellationTokenを受けるメソッドにはPSA1006は出ない()
+    {
+        // PSA1006 の前提は「Generator がそのフェーズの配線を生成し得た」こと。System.Threading.CancellationToken
+        // 以外を受けるメソッドは Generator のトリガ条件を満たさないので、判定を単純名で行って発火させてはならない。
+        var source = Framework(hasPipelineStopToken: true) + """
+
+            namespace My
+            {
+                public readonly struct CancellationToken { }
+            }
+
+            [PSAsync2.AsyncCmdlet]
+            partial class C : System.Management.Automation.Cmdlet
+            {
+                PSAsync2.PSTask ProcessRecordAsync(My.CancellationToken ct) => default;
+
+                protected override void ProcessRecord() { }
+            }
+            """;
+
+        await AssertNoneReportedAsync(source).ConfigureAwait(false);
+    }
+
+    [TestMethod]
     public async Task AsyncCmdletを継承し非同期フェーズを1つもオーバーライドしない型にはPSA1005が出る()
     {
         var source = Framework(hasPipelineStopToken: false) + """
@@ -567,6 +616,126 @@ public sealed class AsyncCmdletAnalyzerTests
         Assert.AreSequenceEqual(expected, ids, Microsoft.VisualStudio.TestTools.UnitTesting.SequenceOrder.InAnyOrder);
     }
 
+    [TestMethod]
+    public async Task 別ファイルのpartialにStopProcessingを書いていればPSA1001は出ない()
+    {
+        // 宣言単位で解析していると、RunAsyncMethod を呼ぶ側の宣言からは別ファイルの StopProcessing が見えず
+        // PSA1001 を誤報告してしまう。シンボル単位なら partial の分割に関わらず型全体が見える。
+        string[] sources =
+        [
+            Framework(hasPipelineStopToken: false) + """
+
+            partial class C : System.Management.Automation.Cmdlet
+            {
+                PSAsync2.PSTask Work(System.Threading.CancellationToken ct) => default;
+
+                void Run() => this.RunAsyncMethod(this.Work);
+            }
+            """,
+            """
+            using PSAsync2;
+
+            partial class C
+            {
+                public override void StopProcessing() => this.StopAsyncMethods();
+            }
+            """,
+        ];
+
+        await AssertNoneReportedAsync(sources).ConfigureAwait(false);
+    }
+
+    [TestMethod]
+    public async Task RunAsyncMethodと手書きStopProcessingが別ファイルでもPSA1002は出る()
+    {
+        // 逆方向の取りこぼし。StopProcessing を書いた宣言からは RunAsyncMethod の呼び出しが見えないため、
+        // 宣言単位では「PSAsync2 を使っていない型」と判定され PSA1002 を見逃す。
+        string[] sources =
+        [
+            Framework(hasPipelineStopToken: false) + """
+
+            partial class C : System.Management.Automation.Cmdlet
+            {
+                PSAsync2.PSTask Work(System.Threading.CancellationToken ct) => default;
+
+                void Run() => this.RunAsyncMethod(this.Work);
+            }
+            """,
+            """
+            using PSAsync2;
+
+            partial class C
+            {
+                public override void StopProcessing() { }
+            }
+            """,
+        ];
+
+        await AssertReportedAsync(sources, DiagnosticIds.StopAsyncMethodsNotCalled).ConfigureAwait(false);
+    }
+
+    [TestMethod]
+    public async Task partialが複数ファイルに分かれていてもPSA1001は重複報告されない()
+    {
+        // 宣言単位で解析すると、同じ型に対して宣言の数だけ同じ診断が報告されてしまう。
+        // AssertReportedAsync は「ちょうど 1 件」を検証するので、重複すれば失敗する。
+        string[] sources =
+        [
+            Framework(hasPipelineStopToken: false) + """
+
+            partial class C : System.Management.Automation.Cmdlet
+            {
+                PSAsync2.PSTask Work(System.Threading.CancellationToken ct) => default;
+
+                void Run() => this.RunAsyncMethod(this.Work);
+            }
+            """,
+            """
+            using PSAsync2;
+
+            partial class C
+            {
+                void Other() { }
+            }
+            """,
+        ];
+
+        await AssertReportedAsync(sources, DiagnosticIds.StopProcessingNotWired).ConfigureAwait(false);
+    }
+
+    [TestMethod]
+    public async Task 別ファイルのpartialで同期フェーズが正しく配線されていればPSA1006は出ない()
+    {
+        // PSA1006 の判定 (手書き同期フェーズが RunAsyncMethod を呼んでいるか) も partial の分割をまたぐ。
+        string[] sources =
+        [
+            Framework(hasPipelineStopToken: true) + """
+
+            namespace App
+            {
+                [PSAsync2.AsyncCmdlet]
+                partial class C : System.Management.Automation.Cmdlet
+                {
+                    PSAsync2.PSTask ProcessRecordAsync(System.Threading.CancellationToken ct) => default;
+                }
+            }
+            """,
+            """
+            using PSAsync2;
+
+            namespace App
+            {
+                partial class C
+                {
+                    protected override void ProcessRecord() => this.RunAsyncMethod(this.ProcessRecordAsync);
+                }
+            }
+            """,
+        ];
+
+        await AssertNoneReportedAsync(sources).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// <paramref name="source" /> を解析し、PSAsync2 の診断 (PSA1xxx) がちょうど 1 件、かつその ID が
     /// <paramref name="expectedId" /> であることを検証する。
@@ -575,7 +744,19 @@ public sealed class AsyncCmdletAnalyzerTests
         string source,
         string expectedId)
     {
-        var diagnostics = await RunAsync(source).ConfigureAwait(false);
+        await AssertReportedAsync([source], expectedId).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 複数ファイルに分かれた <paramref name="sources" /> を解析し、PSAsync2 の診断がちょうど 1 件、かつその ID が
+    /// <paramref name="expectedId" /> であることを検証する。<c>partial</c> 型で同じ診断が宣言ごとに重複報告されて
+    /// いないことも、この「ちょうど 1 件」で担保される。
+    /// </summary>
+    private static async Task AssertReportedAsync(
+        string[] sources,
+        string expectedId)
+    {
+        var diagnostics = await RunAsync(sources).ConfigureAwait(false);
 
         var diagnostic = diagnostics.Single();
 
@@ -588,7 +769,16 @@ public sealed class AsyncCmdletAnalyzerTests
     private static async Task AssertNoneReportedAsync(
         string source)
     {
-        var diagnostics = await RunAsync(source).ConfigureAwait(false);
+        await AssertNoneReportedAsync([source]).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 複数ファイルに分かれた <paramref name="sources" /> を解析し、PSAsync2 の診断が 1 件も報告されないことを検証する。
+    /// </summary>
+    private static async Task AssertNoneReportedAsync(
+        string[] sources)
+    {
+        var diagnostics = await RunAsync(sources).ConfigureAwait(false);
 
         Assert.IsEmpty(diagnostics, "PSAsync2 の診断は報告されないはず。");
     }
@@ -598,9 +788,9 @@ public sealed class AsyncCmdletAnalyzerTests
     /// BCL 参照由来のコンパイルエラー等のノイズは除外する。
     /// </summary>
     private static async Task<ImmutableArray<Diagnostic>> RunAsync(
-        string source)
+        string[] sources)
     {
-        var compilation = RoslynTestHost.CreateCompilation(source);
+        var compilation = RoslynTestHost.CreateCompilation(sources);
 
         var compileErrors = compilation.GetDiagnostics()
             .Where(static d => d.Severity == DiagnosticSeverity.Error)

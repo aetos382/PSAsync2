@@ -217,7 +217,7 @@ public sealed class AsyncCmdletGenerator :
             .OfType<IMethodSymbol>()
             .Any(method =>
                 method.Parameters.Length == 1 &&
-                method.Parameters[0].Type is INamedTypeSymbol { Name: "CancellationToken" } &&
+                CmdletSymbols.IsCancellationTokenType(method.Parameters[0].Type, compilation) &&
                 CmdletSymbols.IsPSTaskType(method.ReturnType, compilation));
     }
 
