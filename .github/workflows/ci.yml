@@ -51,11 +51,11 @@ jobs:
           dotnet test PSAsync2.slnx
           --no-build
           --configuration Release
+          --results-directory artifacts/log/testresults
           --
           --report-gh
           --coverage
           --coverage-output-format cobertura
-          --results-directory artifacts/log/testresults
 
       - name: Generate coverage summary
         if: always() && hashFiles('artifacts/log/testresults/**/*.cobertura.xml') != ''
