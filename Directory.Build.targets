@@ -4,8 +4,4 @@
       <ClassName>$(RootNamespace).%(Filename)</ClassName>
     </EmbeddedResource>
   </ItemGroup>
-
-  <PropertyGroup Condition="'$(IsPackable)' == 'true'">
-    <GenerateSBOM Condition="'$(GenerateSBOM)' == '' and '$(Configuration)' == 'Release'">true</GenerateSBOM>
-  </PropertyGroup>
 </Project>

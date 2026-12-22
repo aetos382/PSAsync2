@@ -1,7 +1,6 @@
 <Project>
   <ItemGroup>
     <GlobalPackageReference Include="Microsoft.CodeAnalysis.ResxSourceGenerator" Version="5.0.0-1.25277.114" />
-    <GlobalPackageReference Include="Microsoft.Sbom.Targets" Version="4.1.5" />
   </ItemGroup>
   <ItemGroup>
     <PackageVersion Include="Aetos.CSharpPolyfills" Version="0.1.2" />
