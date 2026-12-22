@@ -21,7 +21,7 @@ env:
 
 jobs:
   build-and-test:
-    # PSAsync2.Tests は net10.0 単一ターゲット化し、Windows 専用ランタイム依存が無くなったため Linux ランナーで実行する
+    # PSAsync2.Tests は net11.0 単一ターゲット化し、Windows 専用ランタイム依存が無くなったため Linux ランナーで実行する
     runs-on: ubuntu-slim
 
     steps:
@@ -51,11 +51,11 @@ jobs:
           dotnet test PSAsync2.slnx
           --no-build
           --configuration Release
+          --results-directory artifacts/log/testresults
           --
           --report-gh
           --coverage
           --coverage-output-format cobertura
-          --results-directory artifacts/log/testresults
 
       - name: Generate coverage summary
         if: always() && hashFiles('artifacts/log/testresults/**/*.cobertura.xml') != ''

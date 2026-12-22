@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 // ここに定義するのは本物の CA アナライザーの代役 (テスト専用スタブ) であり、配布される Roslyn コンポーネントではない。
 // そのため実運用アナライザー向けの各種ルールは意図的に外す:
 //   RS1036 … テスト プロジェクトが Analyzer を含むが EnforceExtendedAnalyzerRules が設定されていない
-//   RS1041 … net10.0 のテストアセンブリに置くことを許容
+//   RS1041 … net11.0 のテストアセンブリに置くことを許容
 //   RS1029 … 本物と同じ ID (CA2007 / CA1849) を名乗るのが代役の目的
 //   RS2008 … リリース追跡は不要
 #pragma warning disable RS1036, RS1041, RS1029, RS2008
