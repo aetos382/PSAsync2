@@ -21,7 +21,7 @@ env:
 
 jobs:
   build-and-test:
-    # PSAsync2.Tests は net10.0 単一ターゲット化し、Windows 専用ランタイム依存が無くなったため Linux ランナーで実行する
+    # PSAsync2.Tests は net11.0 単一ターゲット化し、Windows 専用ランタイム依存が無くなったため Linux ランナーで実行する
     runs-on: ubuntu-slim
 
     steps:
