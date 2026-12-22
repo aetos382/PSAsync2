@@ -27,12 +27,6 @@
           "Microsoft.CodeAnalysis.Common": "[5.6.0]"
         }
       },
-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
-        "type": "Direct",
-        "requested": "[5.6.0, )",
-        "resolved": "5.6.0",
-        "contentHash": "Egy5QVz6J403MNj9cphWCwiU1ARbUa1nwM2S/0UnlaRt7K32JVr5uRfa1WYR1OmzPd/clTM+CJx8DWfxEqJ0fA=="
-      },
       "Microsoft.CodeAnalysis.CSharp.Workspaces": {
         "type": "Direct",
         "requested": "[5.6.0, )",

@@ -8,12 +8,6 @@
         "resolved": "2026.2.0",
         "contentHash": "drvAEaI7Xf4wU6dx4UTB9MoZWXZlraaQ0qoeThPQ411FxNhId7QdUTukIC9I8aUHP0ycAaGwZNKqSvfOZQvUlg=="
       },
-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
-        "type": "Direct",
-        "requested": "[5.6.0, )",
-        "resolved": "5.6.0",
-        "contentHash": "Egy5QVz6J403MNj9cphWCwiU1ARbUa1nwM2S/0UnlaRt7K32JVr5uRfa1WYR1OmzPd/clTM+CJx8DWfxEqJ0fA=="
-      },
       "Microsoft.CodeAnalysis.ResxSourceGenerator": {
         "type": "Direct",
         "requested": "[5.0.0-1.25277.114, )",
