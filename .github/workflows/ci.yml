@@ -38,7 +38,7 @@ jobs:
           cache-dependency-path: '**/packages.lock.json'
 
       - name: Build and test
-        uses: aetos382/actions/dotnet-test@v1.3.0
+        uses: aetos382/actions/dotnet-test@v1.4.0
         with:
           build-args: |
             --disable-build-servers
@@ -56,3 +56,14 @@ jobs:
         with:
           path: artifacts/package/release/PSAsync2.0.0.0.snupkg
           archive: false
+
+  # ワークフローの uses と actions.lock のずれは、ワークフローを見ただけでは気付きにくいので、
+  # マージ前に検証する。
+  actions-lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: aetos382/actions/verify-actions-lock@v1.4.0
