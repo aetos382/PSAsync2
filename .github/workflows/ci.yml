@@ -37,37 +37,13 @@ jobs:
           cache: true
           cache-dependency-path: '**/packages.lock.json'
 
-      - name: Build
-        run: >-
-          dotnet build PSAsync2.slnx
-          --configuration Release
-          --disable-build-servers
-          -p:Version=0.0.0
-          -p:GeneratePackageOnBuild=true
-          -bl:artifacts/log/build.binlog
-
-      - name: Test
-        run: >-
-          dotnet test PSAsync2.slnx
-          --no-build
-          --configuration Release
-          --results-directory artifacts/log/testresults
-          --
-          --report-gh
-          --coverage
-          --coverage-output-format cobertura
-
-      - name: Generate coverage summary
-        if: always() && hashFiles('artifacts/log/testresults/**/*.cobertura.xml') != ''
-        uses: danielpalme/ReportGenerator-GitHub-Action@049f7ec958c672fd31d5cc1cb01622dc8d2e23ab # v5.5.10
+      - name: Build and test
+        uses: aetos382/actions/dotnet-test@6d0b406264f99f0047ea468c223fc5e0074aee3e # v1.3.0
         with:
-          reports: artifacts/log/testresults/**/*.cobertura.xml
-          targetdir: artifacts/log/coveragereport
-          reporttypes: MarkdownSummaryGithub
-
-      - name: Append coverage summary to job summary
-        if: always() && hashFiles('artifacts/log/coveragereport/SummaryGithub.md') != ''
-        run: cat artifacts/log/coveragereport/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+          build-args: |
+            --disable-build-servers
+            -p:Version=0.0.0
+            -p:GeneratePackageOnBuild=true
 
       - name: Upload nupkg artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -79,11 +55,4 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           path: artifacts/package/release/PSAsync2.0.0.0.snupkg
-          archive: false
-
-      - name: Upload binlog artifact
-        if: always() && hashFiles('artifacts/log/build.binlog') != ''
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          path: artifacts/log/build.binlog
           archive: false
