@@ -3,5 +3,8 @@
   "extends": [
     "github>aetos382/renovate-presets//presets/default",
     "github>aetos382/renovate-presets//presets/dotnet"
-  ]
+  ],
+  "constraints": {
+    "ghActionsLock": "v0.5.1"
+  }
 }
