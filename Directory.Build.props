@@ -1,11 +1,6 @@
 <Project>
   <Sdk Name="Aetos.Build.Sdk" />
 
-  <!-- コマンドレットの派生型のメソッドをリフレクションで調べるので、トリミングと AOT には対応しない。 -->
-  <PropertyGroup>
-    <IsAotCompatible>false</IsAotCompatible>
-  </PropertyGroup>
-
   <!--
     GlobalPackageReference だと IncludeAssets に compile が含まれないため属性が参照できない。
     ビルド後のパッケージに依存関係を残さないため PrivateAssets="all" を付ける。
