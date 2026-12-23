@@ -17,7 +17,8 @@ spelling_error_severity = warning
 spelling_exclusion_path = exclude.dic
 spelling_use_default_exclusion_dictionary = true
 
-[**/*{.-}lock.json]
+[**/*[.-]lock.json]
+generated_code = true
 charset = unset
 end_of_line = unset
 insert_final_newline = unset
