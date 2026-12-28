@@ -3,6 +3,8 @@ using System.Management.Automation.Provider;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
 namespace PSAsync2.Tests;
 
 // CmdletProvider 対応 (object キー化した CWT と型付きオーバーロード) の検証。
