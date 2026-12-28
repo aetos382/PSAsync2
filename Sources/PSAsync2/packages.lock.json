@@ -8,17 +8,17 @@
         "resolved": "0.2.1",
         "contentHash": "Ni8z3DSqTCbILcm94o9pVZLdtrORFi2Y7LtVEKgsPrPBMg3TY8RKoLrOFjsnZ2CT5Fogz2145wviW+mDCaYVSg=="
       },
+      "Aetos.ResxSourceGenerator": {
+        "type": "Direct",
+        "requested": "[0.1.0, )",
+        "resolved": "0.1.0",
+        "contentHash": "/o/g4VXmoL8nIWbYcse4967obrEh9yNnHd16jM1WHqjS13SKgnWPMJkjdPWa5e5RuaEgJwkmtzu8Qjr9b14UrQ=="
+      },
       "JetBrains.Annotations": {
         "type": "Direct",
         "requested": "[2026.2.0, )",
         "resolved": "2026.2.0",
         "contentHash": "drvAEaI7Xf4wU6dx4UTB9MoZWXZlraaQ0qoeThPQ411FxNhId7QdUTukIC9I8aUHP0ycAaGwZNKqSvfOZQvUlg=="
-      },
-      "Microsoft.CodeAnalysis.ResxSourceGenerator": {
-        "type": "Direct",
-        "requested": "[5.0.0-1.25277.114, )",
-        "resolved": "5.0.0-1.25277.114",
-        "contentHash": "tgmnwUv1iqiQFVp1hVRDR9mUy9/i6BS75l9FkFD/T76aAlU1XEjVYsS0Jkz/nbQg+vVvyxgglDhiOXwAvoIvMg=="
       },
       "Microsoft.NETFramework.ReferenceAssemblies": {
         "type": "Direct",
@@ -62,17 +62,17 @@
         "resolved": "0.2.1",
         "contentHash": "Ni8z3DSqTCbILcm94o9pVZLdtrORFi2Y7LtVEKgsPrPBMg3TY8RKoLrOFjsnZ2CT5Fogz2145wviW+mDCaYVSg=="
       },
+      "Aetos.ResxSourceGenerator": {
+        "type": "Direct",
+        "requested": "[0.1.0, )",
+        "resolved": "0.1.0",
+        "contentHash": "/o/g4VXmoL8nIWbYcse4967obrEh9yNnHd16jM1WHqjS13SKgnWPMJkjdPWa5e5RuaEgJwkmtzu8Qjr9b14UrQ=="
+      },
       "JetBrains.Annotations": {
         "type": "Direct",
         "requested": "[2026.2.0, )",
         "resolved": "2026.2.0",
         "contentHash": "drvAEaI7Xf4wU6dx4UTB9MoZWXZlraaQ0qoeThPQ411FxNhId7QdUTukIC9I8aUHP0ycAaGwZNKqSvfOZQvUlg=="
-      },
-      "Microsoft.CodeAnalysis.ResxSourceGenerator": {
-        "type": "Direct",
-        "requested": "[5.0.0-1.25277.114, )",
-        "resolved": "5.0.0-1.25277.114",
-        "contentHash": "tgmnwUv1iqiQFVp1hVRDR9mUy9/i6BS75l9FkFD/T76aAlU1XEjVYsS0Jkz/nbQg+vVvyxgglDhiOXwAvoIvMg=="
       },
       "NETStandard.Library": {
         "type": "Direct",
@@ -116,17 +116,17 @@
         "resolved": "0.2.1",
         "contentHash": "Ni8z3DSqTCbILcm94o9pVZLdtrORFi2Y7LtVEKgsPrPBMg3TY8RKoLrOFjsnZ2CT5Fogz2145wviW+mDCaYVSg=="
       },
+      "Aetos.ResxSourceGenerator": {
+        "type": "Direct",
+        "requested": "[0.1.0, )",
+        "resolved": "0.1.0",
+        "contentHash": "/o/g4VXmoL8nIWbYcse4967obrEh9yNnHd16jM1WHqjS13SKgnWPMJkjdPWa5e5RuaEgJwkmtzu8Qjr9b14UrQ=="
+      },
       "JetBrains.Annotations": {
         "type": "Direct",
         "requested": "[2026.2.0, )",
         "resolved": "2026.2.0",
         "contentHash": "drvAEaI7Xf4wU6dx4UTB9MoZWXZlraaQ0qoeThPQ411FxNhId7QdUTukIC9I8aUHP0ycAaGwZNKqSvfOZQvUlg=="
-      },
-      "Microsoft.CodeAnalysis.ResxSourceGenerator": {
-        "type": "Direct",
-        "requested": "[5.0.0-1.25277.114, )",
-        "resolved": "5.0.0-1.25277.114",
-        "contentHash": "tgmnwUv1iqiQFVp1hVRDR9mUy9/i6BS75l9FkFD/T76aAlU1XEjVYsS0Jkz/nbQg+vVvyxgglDhiOXwAvoIvMg=="
       },
       "System.Management.Automation": {
         "type": "Direct",
