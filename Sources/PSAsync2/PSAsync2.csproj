@@ -3,7 +3,8 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net481;netstandard2.0</TargetFrameworks>
     <IsPackable>true</IsPackable>
-    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- コマンドレットの型をリフレクションで調べるので、トリミングと AOT に対応していない。 -->
+    <IsAotCompatible>false</IsAotCompatible>
     <NeutralLanguage>en-US</NeutralLanguage>
   </PropertyGroup>
 
