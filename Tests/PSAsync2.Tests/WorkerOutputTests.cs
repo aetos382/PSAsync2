@@ -6,6 +6,8 @@ using System.Management.Automation.Runspaces;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
 namespace PSAsync2.Tests;
 
 /// <summary>

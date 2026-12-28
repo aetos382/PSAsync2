@@ -8,6 +8,8 @@ using System.Threading.Tasks;
 
 using JetBrains.Annotations;
 
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
 namespace PSAsync2.Tests;
 
 /// <summary>

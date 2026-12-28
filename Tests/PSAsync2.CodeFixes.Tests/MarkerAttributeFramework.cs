@@ -1,3 +1,5 @@
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
 namespace PSAsync2.CodeFixes.Tests;
 
 /// <summary>
