@@ -10,9 +10,9 @@
       },
       "Aetos.ResxSourceGenerator": {
         "type": "Direct",
-        "requested": "[0.1.0, )",
-        "resolved": "0.1.0",
-        "contentHash": "/o/g4VXmoL8nIWbYcse4967obrEh9yNnHd16jM1WHqjS13SKgnWPMJkjdPWa5e5RuaEgJwkmtzu8Qjr9b14UrQ=="
+        "requested": "[0.1.1, )",
+        "resolved": "0.1.1",
+        "contentHash": "xkeklciQmcu8e9q72CUdyXxrSC32Qtm+SIg/oOr1uCoYmplsCQV6lmiik4oHiWhemgYgjjW01u42zK86+veW/w=="
       },
       "JetBrains.Annotations": {
         "type": "Direct",
@@ -64,9 +64,9 @@
       },
       "Aetos.ResxSourceGenerator": {
         "type": "Direct",
-        "requested": "[0.1.0, )",
-        "resolved": "0.1.0",
-        "contentHash": "/o/g4VXmoL8nIWbYcse4967obrEh9yNnHd16jM1WHqjS13SKgnWPMJkjdPWa5e5RuaEgJwkmtzu8Qjr9b14UrQ=="
+        "requested": "[0.1.1, )",
+        "resolved": "0.1.1",
+        "contentHash": "xkeklciQmcu8e9q72CUdyXxrSC32Qtm+SIg/oOr1uCoYmplsCQV6lmiik4oHiWhemgYgjjW01u42zK86+veW/w=="
       },
       "JetBrains.Annotations": {
         "type": "Direct",
@@ -118,9 +118,9 @@
       },
       "Aetos.ResxSourceGenerator": {
         "type": "Direct",
-        "requested": "[0.1.0, )",
-        "resolved": "0.1.0",
-        "contentHash": "/o/g4VXmoL8nIWbYcse4967obrEh9yNnHd16jM1WHqjS13SKgnWPMJkjdPWa5e5RuaEgJwkmtzu8Qjr9b14UrQ=="
+        "requested": "[0.1.1, )",
+        "resolved": "0.1.1",
+        "contentHash": "xkeklciQmcu8e9q72CUdyXxrSC32Qtm+SIg/oOr1uCoYmplsCQV6lmiik4oHiWhemgYgjjW01u42zK86+veW/w=="
       },
       "JetBrains.Annotations": {
         "type": "Direct",

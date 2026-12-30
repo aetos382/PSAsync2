@@ -1,6 +1,6 @@
 <Project>
   <ItemGroup>
-    <GlobalPackageReference Include="Aetos.ResxSourceGenerator" Version="0.1.0" />
+    <GlobalPackageReference Include="Aetos.ResxSourceGenerator" Version="0.1.1" />
   </ItemGroup>
   <ItemGroup>
     <PackageVersion Include="Aetos.CSharpPolyfills" Version="0.2.1" />
